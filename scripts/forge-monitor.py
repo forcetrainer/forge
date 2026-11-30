@@ -9,9 +9,10 @@ terminal state. Dispatches nothing, touches no git, never imports the runner's
 dispatch code; a run dir is the only contract.
 
 Usage:
-    forge-monitor.py (--run-dir DIR | --latest) [--poll SECONDS]
+    forge-monitor.py (--run-dir DIR | --latest | --follow) [--poll SECONDS]
 
-Run it in a second terminal while the runner executes. `rich` is required
+Run it in a second terminal while the runner executes; ``sh .forge/watch``,
+which the runner writes and prints at start, launches ``--follow``. `rich` is required
 (the runner and the rest of forge stay stdlib-only); a missing rich exits 1
 with an install hint rather than a traceback.
 """
