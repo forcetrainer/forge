@@ -12,6 +12,9 @@ SCRIPT = os.path.join(REPO_ROOT, "scripts", "review-packet.py")
 TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
 if TESTS_DIR not in sys.path:
     sys.path.insert(0, TESTS_DIR)
+SCRIPTS_DIR = os.path.join(REPO_ROOT, "scripts")
+if SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, SCRIPTS_DIR)
 
 # review-packet.py's filename is hyphenated, so it cannot be a normal
 # import — load it once by path (mirrors forge_common._load_sibling) for

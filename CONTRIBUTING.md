@@ -23,6 +23,22 @@ notes: Codex users get a "Hooks need review" prompt at every startup, and
 forge's hooks stay off until they re-trust. Editing a hook *script* needs no note.
 See `docs/forge/running-on-codex.md`, Hook trust after a forge update.
 
+## Running the tests
+
+The suite runs in parallel by default (`pytest.ini` sets `-n auto`), so the
+test venv needs `pytest` and `pytest-xdist`. This is a dev-only dependency:
+the plugin's scripts and the tests themselves stay standard-library only.
+
+```bash
+uv venv .venv && uv pip install --python .venv/bin/python pytest pytest-xdist
+.venv/bin/python -m pytest -q
+```
+
+To run serially (debugging one test), pass `-n0`. In a venv without xdist,
+pass `-o addopts=""` to drop the parallel default. Every test must pass
+when run alone and in any order; don't rely on another test file having
+set up `sys.path` or other state.
+
 This repo uses its own conventions: binding rules live in
 `docs/forge/constraints.md` (CLI-authored, user-approved — see the
 project-memory skill; read it before changing skill behavior), skipped
