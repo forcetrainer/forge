@@ -1183,8 +1183,8 @@ def amended_sections(spec_path, prior_packet_path):
     before = _sections_by_name(prior_spec.splitlines(keepends=True))
     lines = forge_common.eb.read_lines(spec_path)
     after = _sections_by_name(lines)
-    # The changelog records amendments; it is not itself a statement of the
-    # spec, so a new line there is never a section to review.
+    # A legacy changelog the user kept (#156) is history, not a statement of
+    # the spec, so a new line there is never a section to review.
     before.pop(_CHANGELOG_SECTION, None)
     after.pop(_CHANGELOG_SECTION, None)
     changed = [
@@ -1203,7 +1203,8 @@ def amended_sections(spec_path, prior_packet_path):
     return changed, removed
 
 
-def build_packet(spec_path, repo_root, record, prior_packet=None):
+def build_packet(spec_path, repo_root, record, prior_packet=None,
+                 drop_changelog=False):
     """Assemble the reviewer's packet as text (spec: Spec review). The whole
     spec always travels. With ``prior_packet`` (a previous round's packet
     path) the packet is a scoped re-review: it adds a ``# Review scope``
@@ -1215,6 +1216,9 @@ def build_packet(spec_path, repo_root, record, prior_packet=None):
     (constraint: `parsers-fail-loud`).
     """
     lines = forge_common.eb.read_lines(spec_path)
+    if drop_changelog:
+        # The user kept a legacy changelog (#156): the reviewer never sees it.
+        lines = forge_lint.strip_changelog(lines)
     full_text = "".join(lines)
 
     table = reference_table(full_text, repo_root)
@@ -1304,6 +1308,31 @@ def _emit(text, out_path):
     return True
 
 
+def _remove_changelog(spec_path):
+    """``--remove-changelog``: rewrite ``spec_path`` without its legacy
+    ``## Changelog`` section. A spec with none is a contract error, named —
+    never a silent no-op the caller could take for a removal."""
+    try:
+        lines = forge_common.eb.read_lines(spec_path)
+    except RuntimeError as e:
+        print("error: {}".format(e), file=sys.stderr)
+        return 1
+    at = forge_lint.changelog_line(lines)
+    if at is None:
+        print("error: {}: no '## Changelog' section to remove".format(spec_path),
+              file=sys.stderr)
+        return 1
+    try:
+        with open(spec_path, "w", encoding="utf-8") as f:
+            f.write("".join(forge_lint.strip_changelog(lines)))
+    except OSError as e:
+        print("error: cannot write {}: {}".format(spec_path, e), file=sys.stderr)
+        return 1
+    print("removed the '## Changelog' section at {}:{}; commit the removal "
+          "on its own, then rerun spec review".format(spec_path, at))
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="forge_docreview.py")
     parser.add_argument(
@@ -1337,6 +1366,17 @@ def main(argv=None):
              "re-review to the sections amended since it and lifts record "
              "coverage. Not taken by plan review.",
     )
+    parser.add_argument(
+        "--remove-changelog", action="store_true",
+        help="delete the spec's legacy '## Changelog' section and exit, once "
+             "the user has agreed (#156). Not taken by plan review.",
+    )
+    parser.add_argument(
+        "--keep-changelog", action="store_true",
+        help="review the spec although it keeps a legacy '## Changelog' "
+             "section, which the user declined to remove; the packet leaves "
+             "the section out. Not taken by plan review.",
+    )
     parser.add_argument("--out")
     args = parser.parse_args(argv)
     if not args.plan and not args.spec:
@@ -1356,11 +1396,26 @@ def main(argv=None):
         )
         return 1
 
+    for flag, given in (("--remove-changelog", args.remove_changelog),
+                        ("--keep-changelog", args.keep_changelog)):
+        if args.plan and given:
+            print("error: {} is not taken by plan review (--plan)".format(flag),
+                  file=sys.stderr)
+            return 1
+
     if args.plan:
         # Imported here: forge_planreview imports this module's helpers, so a
         # top-level import would be circular.
         import forge_planreview
         return forge_planreview.run(args.plan, args.spec, args.verdict, args.out)
+
+    if args.remove_changelog and args.keep_changelog:
+        print("error: --remove-changelog and --keep-changelog are opposite "
+              "answers; give one", file=sys.stderr)
+        return 1
+
+    if args.remove_changelog:
+        return _remove_changelog(args.spec)
 
     if not args.record:
         print(
@@ -1387,9 +1442,23 @@ def main(argv=None):
             print("error: {}".format(defect), file=sys.stderr)
         return 1
 
+    at = forge_lint.changelog_line(forge_common.eb.read_lines(args.spec))
+    if at is not None and not args.keep_changelog:
+        print(
+            "error: {}:{}: the spec has a '## Changelog' section; a spec "
+            "carries no history, which lives in git (#156). Ask the user "
+            "whether to remove it, from this spec or from every spec that "
+            "has one. Yes: rerun with --remove-changelog, commit the removal "
+            "on its own, then rerun this command. No: rerun with "
+            "--keep-changelog.".format(args.spec, at),
+            file=sys.stderr,
+        )
+        return 1
+
     try:
         packet = build_packet(
-            args.spec, args.repo_root, record, prior_packet=args.prior_packet)
+            args.spec, args.repo_root, record, prior_packet=args.prior_packet,
+            drop_changelog=args.keep_changelog)
     except (RuntimeError, PriorPacketError) as e:
         print("error: {}".format(e), file=sys.stderr)
         return 1
@@ -1428,6 +1497,8 @@ def main(argv=None):
     # the verdict is checked against exactly what the reviewer was asked to
     # dispose of, never a wider or narrower set.
     spec_lines = forge_common.eb.read_lines(args.spec)
+    if args.keep_changelog:
+        spec_lines = forge_lint.strip_changelog(spec_lines)
     table = reference_table("".join(spec_lines), args.repo_root)
     unresolved_refs = [r.ref for r in table if not r.resolved]
     spec_sections = _all_spec_section_names(spec_lines)

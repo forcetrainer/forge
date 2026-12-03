@@ -6,7 +6,7 @@ to stop and ask a human about. It's the same model on both harnesses; only the
 *substrate* that enforces it differs (see [Per-harness](#per-harness--same-model-different-substrate)).
 
 The precise contract lives in the [execution spec](specs/execution.md); the *why*
-behind each choice is in that spec's changelog and in the PR that made the change.
+behind each choice is in the commit and the PR that made the change.
 This page is the readable explanation.
 
 ## The cycle
@@ -151,7 +151,7 @@ doesn't hold end-to-end.
   auto-fix. This is the pre-convergence behavior, kept for cautious runs.
 
 **Terminal doc-sync** — after an all-green run, one reconcile-only pass updates
-existing docs the diff made stale (references, signatures, changelogs) — it never
+existing docs the diff made stale (references, signatures) — it never
 authors new docs (that would be new scope the run never takes on unasked). If it finds
 a doc/contract contradiction it can't mechanically reconcile, it halts with the
 contradiction named. It runs *after* everything else is green, so it can never

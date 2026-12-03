@@ -274,11 +274,11 @@ def test_agreement_check_catches_a_field_removed_from_the_module():
     assert doc_fields != mutated_module_fields
 
 
-# --- lint_living_spec still exposes exactly five rules ----------------------
+# --- lint_living_spec still exposes exactly three rules ----------------------
 #
 # Counted structurally from the function's own source, not from a fixture: a
 # fixture only proves "the rules I thought to violate fired" and stays green
-# if a sixth rule is added that the fixture happens not to trip (verified
+# if a fourth rule is added that the fixture happens not to trip (verified
 # live against a tab-character rule added to lint_living_spec — a
 # violate-all-known-rules fixture didn't move). Each of the function's
 # top-level statements whose subtree mutates the local `defects` list —
@@ -294,7 +294,7 @@ def test_agreement_check_catches_a_field_removed_from_the_module():
 # `defects` zero or one times at *this* level regardless — no AST walk
 # confined to this function's body can see a mutation that isn't lexically
 # present in it, so both cases are out of reach and this check cannot
-# detect them. It catches every rule shaped like the five it counts today;
+# detect them. It catches every rule shaped like the three it counts today;
 # it does not catch a rule hidden inside one of them.
 
 
@@ -343,74 +343,74 @@ def _count_rule_statements(source):
     return sum(1 for stmt in func.body if _mutates_defects(stmt))
 
 
-def test_lint_living_spec_exposes_exactly_five_rules():
+def test_lint_living_spec_exposes_exactly_three_rules():
     source = inspect.getsource(forge_lint.lint_living_spec)
-    assert _count_rule_statements(source) == 5
+    assert _count_rule_statements(source) == 3
 
 
-def _spliced(source, sixth_rule_body):
+def _spliced(source, extra_rule_body):
     marker = "    return defects\n"
     assert source.endswith(marker)  # sanity: splice point still exists
-    mutated = source[: -len(marker)] + sixth_rule_body + marker
+    mutated = source[: -len(marker)] + extra_rule_body + marker
     assert mutated != source
     return mutated
 
 
-def test_five_rules_check_catches_a_sixth_rule_via_append():
+def test_three_rules_check_catches_a_fourth_rule_via_append():
     # Proves the check above can actually go red, in each of the three
     # mutation forms it claims to recognise. Never touches
     # scripts/forge_lint.py: each works on an in-memory copy of the
     # function's source text with one more defect-mutating top-level
-    # statement spliced in, and confirms the count moves to six.
+    # statement spliced in, and confirms the count moves to four.
     source = inspect.getsource(forge_lint.lint_living_spec)
     mutated = _spliced(
         source,
         "    if False:\n"
-        "        defects.append('sixth rule fired')\n",
+        "        defects.append('fourth rule fired')\n",
     )
-    assert _count_rule_statements(mutated) == 6
+    assert _count_rule_statements(mutated) == 4
 
 
-def test_five_rules_check_catches_a_sixth_rule_via_extend():
+def test_three_rules_check_catches_a_fourth_rule_via_extend():
     source = inspect.getsource(forge_lint.lint_living_spec)
     mutated = _spliced(
         source,
         "    if False:\n"
-        "        defects.extend(['sixth rule fired'])\n",
+        "        defects.extend(['fourth rule fired'])\n",
     )
-    assert _count_rule_statements(mutated) == 6
+    assert _count_rule_statements(mutated) == 4
 
 
-def test_five_rules_check_catches_a_sixth_rule_via_aug_assign():
+def test_three_rules_check_catches_a_fourth_rule_via_aug_assign():
     source = inspect.getsource(forge_lint.lint_living_spec)
     mutated = _spliced(
         source,
         "    if False:\n"
-        "        defects += ['sixth rule fired']\n",
+        "        defects += ['fourth rule fired']\n",
     )
-    assert _count_rule_statements(mutated) == 6
+    assert _count_rule_statements(mutated) == 4
 
 
-def test_five_rules_check_does_not_see_a_rule_hidden_in_a_helper():
+def test_three_rules_check_does_not_see_a_rule_hidden_in_a_helper():
     # Documents the counter's stated limit rather than leaving it implied:
     # a rule implemented inside a helper invoked from an existing statement
     # mutates `defects` zero times at lint_living_spec's own top level, so
-    # the count stays at five — this is the case the comment above says is
+    # the count stays at three — this is the case the comment above says is
     # out of reach, proven rather than merely asserted.
     source = inspect.getsource(forge_lint.lint_living_spec)
     hidden_helper = (
-        "def _sixth_rule_hidden_helper(defects):\n"
-        "    defects.append('sixth rule fired from inside a helper')\n"
+        "def _fourth_rule_hidden_helper(defects):\n"
+        "    defects.append('fourth rule fired from inside a helper')\n"
         "\n"
     )
     mutated_source = source.replace(
         "    return defects\n",
-        "    _sixth_rule_hidden_helper(defects)\n"
+        "    _fourth_rule_hidden_helper(defects)\n"
         "    return defects\n",
     )
     assert mutated_source != source
     full_module = hidden_helper + mutated_source
-    assert _count_rule_statements(full_module) == 5
+    assert _count_rule_statements(full_module) == 3
 
 
 # --- Codex routing for document reviews --------------------------------

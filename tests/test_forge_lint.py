@@ -803,8 +803,8 @@ class ForgeLintCLITests(unittest.TestCase):
 def _spec_text(system="execution", supersedes=None, changelog=None, extra=""):
     """Canonical-shaped living-spec text; each parameter overridable to
     inject exactly one defect. ``changelog`` is a list of raw lines placed
-    verbatim under '## Changelog'; ``None`` means a well-formed single
-    entry."""
+    verbatim under a legacy '## Changelog' section; ``None`` means no such
+    section — a living spec carries no history (#156)."""
     fm_lines = ["---"]
     fm_lines.append("system: {}".format(system))
     if supersedes is not None:
@@ -813,19 +813,17 @@ def _spec_text(system="execution", supersedes=None, changelog=None, extra=""):
             fm_lines.append("  - {}".format(path))
     fm_lines.append("---")
 
-    if changelog is None:
-        changelog = ["2026-09-05: initial version (#1)"]
-
-    return "\n".join(fm_lines) + "\n\n# Title\n\nBody text.{}\n\n## Changelog\n{}\n".format(
-        extra, "\n".join(changelog)
-    )
+    text = "\n".join(fm_lines) + "\n\n# Title\n\nBody text.{}\n".format(extra)
+    if changelog is not None:
+        text += "\n## Changelog\n{}\n".format("\n".join(changelog))
+    return text
 
 
 class ForgeLintLivingSpecTests(unittest.TestCase):
-    """The five living-spec grammar rules (Phase 14/5): dated filename,
-    frontmatter/system-identity, supersedes resolution, Changelog presence
-    and entry grammar, and amended-by system existence — plus the
-    hand-written frontmatter parser and the corpus mode built on all five."""
+    """The three living-spec grammar rules: dated filename, frontmatter/
+    system-identity and supersedes resolution — plus the hand-written
+    frontmatter parser, the corpus mode built on them, and locating a legacy
+    '## Changelog' heading (#156), which is never itself a lint defect."""
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="forge-lint-spec-")
@@ -874,26 +872,21 @@ class ForgeLintLivingSpecTests(unittest.TestCase):
         defects = fl.lint_living_spec(path, repo_root=self.tmp)
         self.assertTrue(any("archive/nosuchfile.md" in d for d in defects))
 
-    # --- rule 4: Changelog presence and entry grammar ----------------------
+    # --- changelogs are history, not lint (#156) ---------------------------
 
-    def test_missing_changelog_named(self):
+    def test_spec_without_changelog_lints_clean(self):
         text = "---\nsystem: execution\n---\n\n# Title\n\nBody, no changelog.\n"
         path = self._write_spec("execution.md", text)
-        defects = fl.lint_living_spec(path, repo_root=self.tmp)
-        self.assertTrue(any("Changelog" in d for d in defects))
+        self.assertEqual(fl.lint_living_spec(path, repo_root=self.tmp), [])
 
-    def test_malformed_changelog_entry_named_by_line(self):
+    def test_legacy_changelog_entries_are_not_linted(self):
         path = self._write_spec(
             "execution.md",
             _spec_text(system="execution", changelog=["not a dated entry"]),
         )
-        defects = fl.lint_living_spec(path, repo_root=self.tmp)
-        self.assertTrue(any("not a dated entry" in d for d in defects))
+        self.assertEqual(fl.lint_living_spec(path, repo_root=self.tmp), [])
 
-    # --- rule 5: amended by [<id>] names a system that exists --------------
-
-    def test_amended_by_unknown_system_named(self):
-        self._write_spec("execution.md", _spec_text(system="execution"))
+    def test_amended_by_line_is_not_linted(self):
         path = self._write_spec(
             "planning.md",
             _spec_text(
@@ -901,19 +894,25 @@ class ForgeLintLivingSpecTests(unittest.TestCase):
                 changelog=["2026-09-05: amended by [nosuchsystem] — x (#1)"],
             ),
         )
-        defects = fl.lint_living_spec(path, repo_root=self.tmp)
-        self.assertTrue(any("nosuchsystem" in d for d in defects))
-
-    def test_amended_by_real_system_no_defect(self):
-        self._write_spec("execution.md", _spec_text(system="execution"))
-        path = self._write_spec(
-            "planning.md",
-            _spec_text(
-                system="planning",
-                changelog=["2026-09-05: amended by [execution] — x (#1)"],
-            ),
-        )
         self.assertEqual(fl.lint_living_spec(path, repo_root=self.tmp), [])
+
+    def test_changelog_line_names_the_heading_line(self):
+        lines = ["---\n", "system: x\n", "---\n", "\n", "# T\n", "\n",
+                 "## Changelog\n", "2026-09-05: x\n"]
+        self.assertEqual(fl.changelog_line(lines), 7)
+
+    def test_changelog_line_none_without_the_section(self):
+        lines = ["# T\n", "\n", "Body mentions a changelog.\n"]
+        self.assertIsNone(fl.changelog_line(lines))
+
+    def test_changelog_line_matches_only_the_exact_heading(self):
+        lines = ["# T\n", "## Amendments to other specs\n", "### Changelog\n",
+                 "## Changelog notes\n", "### Spec changelog\n"]
+        self.assertIsNone(fl.changelog_line(lines))
+
+    def test_changelog_line_ignores_a_heading_inside_a_code_fence(self):
+        lines = ["# T\n", "```\n", "## Changelog\n", "```\n"]
+        self.assertIsNone(fl.changelog_line(lines))
 
     # --- rule 1: dated filename ---------------------------------------------
 

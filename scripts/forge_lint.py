@@ -219,8 +219,6 @@ DATED_FILENAME_RE = re.compile(r"^\d{4}-\d{2}-\d{2}-")
 _FRONTMATTER_KEY_RE = re.compile(r"^(system|supersedes):\s*(.*)$")
 _SUPERSEDES_ITEM_RE = re.compile(r"^  - (\S.*)$")
 CHANGELOG_HEADING_RE = re.compile(r"^## Changelog\s*$")
-CHANGELOG_ENTRY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}: \S.*$")
-AMENDED_BY_RE = re.compile(r"amended by \[([^\]]*)\]")
 ARCHIVE_PREFIX = "docs/forge/archive/"
 
 
@@ -280,7 +278,7 @@ def _is_archived(path, repo_root):
 
 
 def lint_living_spec(path, *, repo_root):
-    """The five living-spec rules against ``path``, as a list of defect
+    """The three living-spec rules against ``path``, as a list of defect
     strings — every rule broken, never just the first. A file under
     ``docs/forge/archive/`` is never linted: the archive is frozen and its
     documents are dated, frontmatter-less records by design, not living
@@ -298,7 +296,7 @@ def lint_living_spec(path, *, repo_root):
 
     lines = eb.read_lines(path)
     try:
-        frontmatter, body_start = parse_frontmatter(lines)
+        frontmatter, _ = parse_frontmatter(lines)
     except RuntimeError as e:
         raise RuntimeError("{}: {}".format(path, e))
 
@@ -319,51 +317,45 @@ def lint_living_spec(path, *, repo_root):
                 "{}: supersedes path does not resolve: {}".format(path, sup)
             )
 
-    changelog_idx = None
-    for i in range(body_start, len(lines)):
-        if CHANGELOG_HEADING_RE.match(lines[i].rstrip("\n")):
-            changelog_idx = i
-            break
-
-    if changelog_idx is None:
-        defects.append("{}: missing '## Changelog' section".format(path))
-    else:
-        for i in range(changelog_idx + 1, len(lines)):
-            line = lines[i].rstrip("\n")
-            if line.startswith("## "):
-                break
-            if not line.strip():
-                continue
-            if not CHANGELOG_ENTRY_RE.match(line.strip()):
-                defects.append(
-                    "{}: line {}: malformed changelog entry: {!r}".format(
-                        path, i + 1, line.strip()
-                    )
-                )
-
-    systems = _existing_systems(repo_root)
-    for m in AMENDED_BY_RE.finditer("".join(lines)):
-        system_id = m.group(1)
-        if system_id not in systems:
-            defects.append(
-                "{}: 'amended by [{}]' names a system that does not exist".format(
-                    path, system_id
-                )
-            )
-
     return defects
 
 
-def _existing_systems(repo_root):
-    """Systems recognized by rule 5, derived from the filenames actually
-    present in ``docs/forge/specs/`` — never a hardcoded list, so a system
-    can't drift out of sync with the corpus that defines it."""
-    specs_dir = os.path.join(repo_root, "docs", "forge", "specs")
-    try:
-        names = os.listdir(specs_dir)
-    except OSError:
-        return set()
-    return {os.path.splitext(n)[0] for n in names if n.endswith(".md")}
+def changelog_line(lines):
+    """1-based line of a legacy ``## Changelog`` heading outside a code
+    fence, or ``None``. A spec carries no history (#156): the exact heading
+    is the one form forge ever prescribed, so nothing looser is matched —
+    ``## Amendments to other specs`` and the like are live requirements."""
+    mask = eb.fence_mask(lines)
+    for i, line in enumerate(lines):
+        if not mask[i] and CHANGELOG_HEADING_RE.match(line.rstrip("\n")):
+            return i + 1
+    return None
+
+
+def strip_changelog(lines):
+    """``lines`` without the legacy ``## Changelog`` section: its heading
+    through the line before the next level-1 or level-2 heading outside a
+    code fence, or to the end. A section that ends the file takes the blank
+    lines before it too, so the file still ends on its last line of text.
+    ``lines`` comes back unchanged when there is no such section."""
+    at = changelog_line(lines)
+    if at is None:
+        return list(lines)
+    start = at - 1
+    mask = eb.fence_mask(lines)
+    end = len(lines)
+    for j in range(start + 1, len(lines)):
+        if not mask[j] and re.match(r"^#{1,2} ", lines[j]):
+            end = j
+            break
+    head = list(lines[:start])
+    if end < len(lines):
+        return head + list(lines[end:])
+    while head and not head[-1].strip():
+        head.pop()
+    if head and not head[-1].endswith("\n"):
+        head[-1] += "\n"
+    return head
 
 
 def lint_spec_corpus(repo_root):
@@ -716,9 +708,10 @@ def check_memory_files(repo_root):
 _GIT_UNREADABLE = object()
 # Exempt because nothing in them can be built: every other section states a
 # requirement a task can deliver, while these two record history and
-# judgment — no task is ever assigned to add a changelog line or a risk
-# entry, so demanding they be claimed would train the reader to ignore the
-# rule. That principle is the membership test, not convenience: a section
+# judgment — no task is ever assigned to a risk entry or to a legacy
+# changelog line (a spec no longer carries one, #156, but one not yet
+# removed must not demand a claim), so demanding they be claimed would
+# train the reader to ignore the rule. That principle is the membership test, not convenience: a section
 # joins this set only when it is structurally unbuildable.
 _EXEMPT_KEYS = frozenset({"changelog", "risks / constraints"})
 

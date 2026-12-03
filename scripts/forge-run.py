@@ -2636,8 +2636,8 @@ def run_final_review_loop(spec_paths, run_base, run_dir, codex_bin, cwd, tier,
 # mirroring REVIEW_VERDICT_INSTRUCTION's split.
 DOC_SYNC_INSTRUCTION = (
     "Reconcile EXISTING documentation to the shipped whole-plan diff below: "
-    "update stale references, changed signatures/behavior, and spec changelog "
-    "entries that the diff made inaccurate. Edit only docs "
+    "update stale references and changed signatures/behavior that the diff "
+    "made inaccurate. Edit only docs "
     "that already exist and that the diff affects — never author new "
     "documentation, never touch code, and never reconcile issue status. If "
     "you find a documentation/contract "
@@ -2749,7 +2749,7 @@ def dispatch_doc_sync(spec_paths, run_base, diff, run_dir, tier, codex_bin, cwd,
                       timeout=DEFAULT_TIMEOUT, named_sections=None):
     """Terminal doc-sync stage (Terminal doc-sync stage spec): one ``codex exec``
     dispatch that reconciles EXISTING documentation to the shipped whole-plan
-    ``diff`` — stale references, changed signatures/behavior, spec changelog —
+    ``diff`` — stale references and changed signatures/behavior —
     never authoring new docs, never touching code, and never reconciling issue
     status. Runs only
     after final review passes (the caller's guard). Returns a DocSyncResult:

@@ -702,10 +702,6 @@ SPEC_FIXTURE = (
     "### Beta section\n"
     "\n"
     "Beta references `scripts/does_not_exist_at_all.py`.\n"
-    "\n"
-    "## Changelog\n"
-    "\n"
-    "2026-11-02: fixture\n"
 )
 
 
@@ -1763,7 +1759,7 @@ class RepoRootTests(unittest.TestCase):
         with open(self.spec_path, "w", encoding="utf-8") as f:
             f.write(
                 "---\nsystem: spec\n---\n\n# Target\n\nUses `pkg/thing.py` and `{}`.\n"
-                "\n## Changelog\n\n2026-11-02: fixture\n".format(self.MARKER)
+                "".format(self.MARKER)
             )
         self.packet_path = os.path.join(self.elsewhere, "packet.md")
 
@@ -1827,8 +1823,7 @@ class SpecReviewLintsReviewedSpecTests(unittest.TestCase):
     reviewed spec is linted, never the corpus."""
 
     VALID = (
-        "---\nsystem: {stem}\n---\n\n# Fixture\n\n### Alpha\n\nText.\n\n"
-        "## Changelog\n\n2026-11-02: initial\n"
+        "---\nsystem: {stem}\n---\n\n# Fixture\n\n### Alpha\n\nText.\n"
     )
 
     def setUp(self):
@@ -1863,12 +1858,12 @@ class SpecReviewLintsReviewedSpecTests(unittest.TestCase):
 
     def test_every_lint_defect_is_reported_in_one_run(self):
         spec = self._write(
-            "qc-005-ui.md", "---\nsystem: qc-005\n---\n\n# Fixture\n\nNo changelog.\n",
+            "2026-11-02-qc-005-ui.md", "---\nsystem: qc-005\n---\n\n# Fixture\n",
         )
         proc = self._run("--spec", spec, "--out", self.out_path)
         self.assertEqual(proc.returncode, 1)
         self.assertIn("disagrees with filename stem", proc.stderr)
-        self.assertIn("missing '## Changelog' section", proc.stderr)
+        self.assertIn("YYYY-MM-DD prefix", proc.stderr)
 
     def test_malformed_frontmatter_fails_naming_the_file(self):
         spec = self._write("broken.md", "---\nsystem broken\n---\n\n# Fixture\n")
@@ -1900,6 +1895,126 @@ class SpecReviewLintsReviewedSpecTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
 
 
+class LegacyChangelogTests(unittest.TestCase):
+    """Issue #156: a spec carries no history. Spec review stops on a legacy
+    ``## Changelog`` until the user decides: ``--remove-changelog`` deletes
+    the section, ``--keep-changelog`` reviews the spec without it."""
+
+    BODY = "---\nsystem: qc-005\n---\n\n# Fixture\n\n## Alpha\n\nText.\n"
+    LOG = "\n## Changelog\n\n2026-11-02: initial (`scripts/no_such_file.py`)\n"
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="forge-docreview-changelog-")
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        specs_dir = os.path.join(self.tmp, "docs", "forge", "specs")
+        os.makedirs(specs_dir)
+        subprocess.run(["git", "init", "-q"], cwd=self.tmp, check=True)
+        self.spec = os.path.join(specs_dir, "qc-005.md")
+        self.out = os.path.join(self.tmp, "packet.md")
+
+    def _spec(self, text):
+        with open(self.spec, "w", encoding="utf-8") as f:
+            f.write(text)
+
+    def _read(self, path):
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+
+    def _run(self, *args, record=True):
+        if record:
+            args = args + ("--record", _waiver_record(self.tmp))
+        return subprocess.run(
+            [sys.executable, SCRIPT, "--spec", self.spec, *args,
+             "--repo-root", self.tmp],
+            cwd=self.tmp, capture_output=True, text=True,
+        )
+
+    def _verdict(self):
+        path = os.path.join(self.tmp, "verdict.json")
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({
+                "verdict": "pass",
+                "references": [],
+                "dependencies_read": [],
+                "dependencies_waiver": "fixture reads no code",
+                "replaced_system": {"applies": False, "guarantees": []},
+                "findings": [],
+            }, f)
+        return path
+
+    def test_a_changelog_stops_the_packet_naming_its_line_and_both_choices(self):
+        self._spec(self.BODY + self.LOG)
+        proc = self._run("--out", self.out)
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("{}:11".format(self.spec), proc.stderr)
+        self.assertIn("--remove-changelog", proc.stderr)
+        self.assertIn("--keep-changelog", proc.stderr)
+        self.assertFalse(os.path.exists(self.out))
+
+    def test_a_changelog_stops_verdict_validation_too(self):
+        self._spec(self.BODY + self.LOG)
+        proc = self._run("--verdict", self._verdict())
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("--remove-changelog", proc.stderr)
+
+    def test_a_spec_without_a_changelog_builds_its_packet(self):
+        self._spec(self.BODY)
+        proc = self._run("--out", self.out)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertTrue(os.path.exists(self.out))
+
+    def test_remove_deletes_a_trailing_section_and_keeps_the_rest_exactly(self):
+        self._spec(self.BODY + self.LOG)
+        proc = self._run("--remove-changelog", record=False)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(self._read(self.spec), self.BODY)
+
+    def test_remove_stops_at_the_next_level_two_heading(self):
+        tail = "\n## Omega\n\nKept.\n"
+        self._spec(self.BODY + self.LOG + tail)
+        proc = self._run("--remove-changelog", record=False)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(self._read(self.spec), self.BODY + tail)
+
+    def test_remove_without_a_changelog_fails_naming_the_spec(self):
+        self._spec(self.BODY)
+        proc = self._run("--remove-changelog", record=False)
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn(self.spec, proc.stderr)
+        self.assertEqual(self._read(self.spec), self.BODY)
+
+    def test_keep_builds_a_packet_without_the_section(self):
+        self._spec(self.BODY + self.LOG)
+        proc = self._run("--keep-changelog", "--out", self.out)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        packet = self._read(self.out)
+        self.assertNotIn("Changelog", packet)
+        self.assertNotIn("no_such_file", packet)
+        self.assertEqual(self._read(self.spec), self.BODY + self.LOG)
+
+    def test_keep_validates_the_verdict_against_the_spec_without_the_section(self):
+        self._spec(self.BODY + self.LOG)
+        proc = self._run("--keep-changelog", "--verdict", self._verdict())
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_remove_and_keep_together_is_refused(self):
+        self._spec(self.BODY + self.LOG)
+        proc = self._run("--remove-changelog", "--keep-changelog")
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("--remove-changelog", proc.stderr)
+        self.assertEqual(self._read(self.spec), self.BODY + self.LOG)
+
+    def test_either_flag_is_refused_by_plan_review(self):
+        for flag in ("--remove-changelog", "--keep-changelog"):
+            proc = subprocess.run(
+                [sys.executable, SCRIPT, "--plan", self.spec, flag,
+                 "--repo-root", self.tmp],
+                cwd=self.tmp, capture_output=True, text=True,
+            )
+            self.assertEqual(proc.returncode, 1, flag)
+            self.assertIn(flag, proc.stderr)
+
+
 class DependencyRecordTests(TempGitRepoMixin, unittest.TestCase):
     """The author's dependency record: required with --spec, validated
     before any packet is built, carried in the packet's own section."""
@@ -1911,8 +2026,7 @@ class DependencyRecordTests(TempGitRepoMixin, unittest.TestCase):
         self._track("pkg/mod.py", content="def {}():\n    pass\n".format(self.SYMBOL))
         self._track(
             "docs/spec.md",
-            content="---\nsystem: spec\n---\n\n# Spec\n\nText.\n\n"
-                    "## Changelog\n\n2026-11-02: fixture\n",
+            content="---\nsystem: spec\n---\n\n# Spec\n\nText.\n",
         )
         self.spec = os.path.join(self.repo, "docs/spec.md")
         self.out = os.path.join(self.repo, "packet.md")
@@ -2061,7 +2175,7 @@ class DependencyRecordTests(TempGitRepoMixin, unittest.TestCase):
         good = self._write_record({"dependencies": [self._entry()], "waiver": None})
         lint_spec = os.path.join(self.repo, "docs/qc-005-api.md")
         with open(lint_spec, "w", encoding="utf-8") as f:
-            f.write("---\nsystem: qc-005\n---\n\n# Spec\n\n## Changelog\n\nx\n")
+            f.write("---\nsystem: qc-005\n---\n\n# Spec\n\nx\n")
         proc = self._run("--spec", lint_spec, "--record", good, "--out", self.out)
         self.assertEqual(proc.returncode, 1)
         self.assertIn("disagrees with filename stem", proc.stderr)
@@ -2285,8 +2399,7 @@ class ScopedReviewTests(TempGitRepoMixin, unittest.TestCase):
     SPEC_V1 = (
         "---\nsystem: spec\n---\n\n# Spec\n\nIntro.\n\n"
         "## Alpha\n\nAlpha rule one.\n\n"
-        "## Beta\n\nBeta rule one.\n\n"
-        "## Changelog\n\n2026-11-02: fixture\n"
+        "## Beta\n\nBeta rule one.\n"
     )
 
     def setUp(self):
@@ -2317,10 +2430,10 @@ class ScopedReviewTests(TempGitRepoMixin, unittest.TestCase):
         with open(self.spec, "w", encoding="utf-8") as f:
             f.write(text.replace(old, new))
 
-    def _scoped_packet(self):
+    def _scoped_packet(self, *extra):
         out = os.path.join(self.repo, "packet2.md")
         proc = self._run("--spec", self.spec, "--record", self.record,
-                         "--prior-packet", self.prior, "--out", out)
+                         "--prior-packet", self.prior, "--out", out, *extra)
         return proc, out
 
     def _verdict(self, **over):
@@ -2352,7 +2465,7 @@ class ScopedReviewTests(TempGitRepoMixin, unittest.TestCase):
         self.assertIn("Alpha rule one.", packet)
 
     def test_scoped_packet_names_a_section_added_since_the_prior_round(self):
-        self._amend("## Changelog", "## Gamma\n\nNew rule.\n\n## Changelog")
+        self._amend("Beta rule one.\n", "Beta rule one.\n\n## Gamma\n\nNew rule.\n")
         proc, out = self._scoped_packet()
         self.assertEqual(proc.returncode, 0, proc.stderr)
         with open(out, encoding="utf-8") as f:
@@ -2372,7 +2485,7 @@ class ScopedReviewTests(TempGitRepoMixin, unittest.TestCase):
         self.assertNotIn("(none)", scope)
 
     def test_a_removed_section_is_named_as_removed(self):
-        self._amend("## Beta\n\nBeta rule one.\n\n", "")
+        self._amend("\n## Beta\n\nBeta rule one.\n", "")
         proc, out = self._scoped_packet()
         self.assertEqual(proc.returncode, 0, proc.stderr)
         scope = self._scope_of(out)
@@ -2386,13 +2499,13 @@ class ScopedReviewTests(TempGitRepoMixin, unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertIn('"Beta"', self._scope_of(out))
 
-    def test_a_changelog_line_alone_is_not_an_amended_section(self):
-        self._amend("2026-11-02: fixture", "2026-11-02: fixture\n2026-11-03: more")
-        proc, out = self._scoped_packet()
+    def test_a_kept_legacy_changelog_alone_is_not_an_amended_section(self):
+        self._amend("Beta rule one.\n", "Beta rule one.\n\n## Changelog\n\n2026-11-03: more\n")
+        proc, out = self._scoped_packet("--keep-changelog")
         self.assertEqual(proc.returncode, 1)
         self.assertIn("no section", proc.stderr)
         self._amend("Beta rule one.", "Beta rule two.")
-        proc, out = self._scoped_packet()
+        proc, out = self._scoped_packet("--keep-changelog")
         self.assertEqual(proc.returncode, 0, proc.stderr)
         with open(out, encoding="utf-8") as f:
             scope = f.read().split("# Review scope", 1)[1].split("\n# ", 1)[0]
@@ -2456,8 +2569,7 @@ class DecisionOutcomeTests(TempGitRepoMixin, unittest.TestCase):
         self._init_repo()
         self._track(
             "docs/spec.md",
-            content="---\nsystem: spec\n---\n\n# Spec\n\n## Alpha\n\nText.\n\n"
-                    "## Changelog\n\n2026-11-02: fixture\n",
+            content="---\nsystem: spec\n---\n\n# Spec\n\n## Alpha\n\nText.\n",
         )
         self.spec = os.path.join(self.repo, "docs/spec.md")
         self.record = _waiver_record(self.repo)

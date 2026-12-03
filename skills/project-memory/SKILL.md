@@ -11,7 +11,7 @@ One CLI-managed file (constraints.md) plus GitHub issues — for deferred work a
 
 A constraint is a rule that, if broken, produces a **defect** — not a preference, not a record of a choice made. `docs/forge/constraints.md` is a snapshot of what is true **now**, never a log: a rule that stops being true is deleted, not annotated. A stale constraint is worse than a missing one, because an agent obeys it into a conflict.
 
-A decision — "we chose X over Y because Z" — is **not** a constraint. Rationale lives in PR bodies and spec changelogs; there is no decision log.
+A decision — "we chose X over Y because Z" — is **not** a constraint. Rationale lives in PR bodies and commit messages; there is no decision log.
 
 The file is authored **only** through `scripts/forge_memory.py`'s `add-constraint` / `update-constraint` / `retire-constraint` / `list-constraints` subcommands — direct edits are denied by a PreToolUse hook. Every subcommand builds a record from typed flags; there is no free-form body argument.
 

@@ -22,8 +22,8 @@ filling spec-implied behavior is gear 2.
 - **Gear 2** — delta to an already-spec'd system: name the owning spec in
   `docs/forge/specs/`; present the design in conversation, one paragraph max; one
   approval gate; hand off directly to the tdd skill — no spec file, no plan file,
-  planning skill skipped; after execution amend the owning spec in place with a
-  changelog line, committed with the change.
+  planning skill skipped; after execution amend the owning spec in place, committed
+  with the change (Spec history).
 - **Gear 3** — the full brainstorming flow.
 
 Tripwires, both mandatory: cannot name the owning spec → gear 3; the design stops
@@ -168,7 +168,7 @@ dropped, so the table is signal rather than noise. Each path/symbol reference re
 against the repo or does not; a symbol resolves against text files only, since a spec
 never refers to bytes inside a binary file. An unresolved reference is **legal**: a spec for a system
 not yet built names files that do not exist. The table is therefore a **checklist, not a
-rule** — it is not a sixth lint rule, and Lint's five stand.
+rule** — it is not a fourth lint rule, and Lint's three stand.
 
 **The reviewer owes a disposition on every unresolved reference** — `intended-new`,
 `wrong`, or `unverifiable`, each with evidence: exactly one entry per listed reference,
@@ -258,7 +258,7 @@ whose text differs from the spec inside that packet. The reviewer checks those s
 and every statement elsewhere in the spec that an amendment makes stale or contradicts;
 the whole spec still travels in the packet for that purpose. A scoped round owes no
 record coverage. The baseline is the text the previous reviewer was given, so nothing
-amended since the last review escapes; a changelog line is not an amended section, and
+amended since the last review escapes; a kept legacy changelog is not an amended section, and
 a scoped round with no amended section is a contract error.
 
 **Amending between rounds.** Two rules bind the author, because a narrow fix is where
@@ -294,7 +294,7 @@ supersedes:
   Absent — not an empty list — on a spec that supersedes nothing.
 
 No date field. A document recording when it was last touched grows a second history
-competing with git and the changelog.
+competing with git.
 
 ### Spec style
 
@@ -305,31 +305,31 @@ toward decision-relevant, not short — edge-case naming, interfaces, and accept
 criteria stay. Code appears as contract, never solution: interface signatures without
 bodies, data and wire-format examples, algorithms that are themselves the requirement.
 
-### Spec changelog
+### Spec history
 
-Every living spec ends with `## Changelog`. One line per amendment:
+A spec carries no history: no changelog, no dated amendment lines, no record of retired
+rules. Every agent that reads a spec reads all of it, and a line about what used to be
+true reads as one that still is. History lives in git and GitHub: the commit amending a
+spec states what changed, and the reason goes in the commit message and the PR body —
+where a repo squash-merges, the PR body is the durable record. A cross-spec amendment is
+one commit or PR touching every spec it changes.
 
-```
-2026-09-05: <what changed> (<issue, PR, or commit>)
-```
+**Legacy changelogs.** A spec written before this rule may still end in `## Changelog`.
+Spec review stops on one: `forge_docreview.py --spec` exits non-zero naming the
+heading's line, before any packet is built or verdict validated. The author asks the
+user whether to remove it — from this spec, or from every spec in `docs/forge/specs/`
+that has one.
+- Yes: `--remove-changelog` deletes the section — its heading through the line before
+  the next level-1 or level-2 heading, or to the end of the file — the removal is
+  committed on its own, and review reruns.
+- No: review reruns with `--keep-changelog`. The section stays, the packet leaves it
+  out, no entry is added to it, and the next review asks again.
 
-A cross-spec amendment — a change to system A that alters what B asserts — is recorded
-in B, naming the changing system in brackets after `amended by`:
+A gear 2 amendment, which runs no spec review, asks the same question before amending.
 
-```
-2026-09-05: amended by [pipeline] — spec filenames drop their date prefix (#47)
-```
-
-The bracketed id must name a system that exists. This is what makes a cross-system
-change visible from the amended document, not only from the changing one.
-
-An entry states the new rule and the reason; it never quotes the retired one. The
-changelog is prose inside the document, and an agent reading or grepping the file
-matches it like any other paragraph — a quoted retired rule is an assertion the
-document no longer makes, sitting where a reader can take it for one. "Under the old
-rule X happened" names the consequence without restating the rule; that is enough for
-the record, and git holds the exact prior text. This is a writing convention adjudicated
-by the spec reviewer, not a lint rule.
+Only the exact heading `## Changelog` outside a code fence is matched — the one form
+forge prescribed. Nothing looser is guessed at: `## Amendments to other specs` is a
+live requirement, not history.
 
 ### Merge method — anchor and fold
 
@@ -339,26 +339,24 @@ the newest already describes current state — and the older sources contribute 
 claims still true. A claim contradicted by a later source is dropped; a claim a later
 source restates is kept once, in the anchor's words. The merged document describes
 **what is true now**: no phase numbers, no "X changed to Y", no narrative of how the
-system arrived. That history is in the archive, the changelog, and git.
+system arrived. That history is in the archive and git.
 
 **Section accounting.** The merge is lossy and nothing mechanical catches loss, so
 accounting is manual and required. `grep '^## ' <source specs>` is the inventory.
 Every section in it is either **present** — its content lives in the merged document,
-under any heading — or **dropped** — named in the merged document's changelog with the
+under any heading — or **dropped** — named in the merge's PR body with the
 reason it is no longer true. A section that is neither is a defect. This is the
 acceptance criterion for a merge; it is a list a reviewer walks, not a judgment call.
 
 ### Lint
 
-Five rules in `scripts/forge_lint.py`, applied to a living spec. No sixth. Spec
+Three rules in `scripts/forge_lint.py`, applied to a living spec. No fourth. Spec
 review's reference table is not a rule and does not become one — an unresolved
 reference is legal and is adjudicated by the reviewer, not by lint.
 
 1. The filename carries no `YYYY-MM-DD` prefix.
 2. Frontmatter parses, and `system` equals the filename stem.
 3. Every `supersedes` path resolves to a file that exists.
-4. `## Changelog` is present, and every entry matches `YYYY-MM-DD: <text>`.
-5. Every bracketed id in a cross-spec `amended by` entry names a system that exists.
 
 Applied to each spec a plan declares at run start; to the spec under review, before
 spec review builds its packet or validates its verdict — any defect is a non-zero exit
@@ -739,49 +737,3 @@ A change to skills, agents, or scripts ships as a release: README updated where 
 flow description changed, both plugin manifests (`.claude-plugin/plugin.json`,
 `.codex-plugin/plugin.json`) bumped in lockstep, `claude plugin update forge@forge`,
 and a session restart to apply.
-
-## Changelog
-
-2026-11-11: spec review converges — a `sufficiency` finding names a stake (`harm`, `contract`, `misdirects`) or is plan-scale and goes to planning as a carried case without holding a round open; rounds 1 and 2 are whole-document and later rounds are scoped by the script to the sections amended since the previous round's packet; the author changes every statement of an amended rule together and rewrites a section that fails two rounds running; a spec not passed after round 3 stops for the user's call. Seen on one repo's review of six specs: after round 1, 37 of 47 findings sat in sections the author had just amended.
-2026-11-10: spec authoring — a spec is held to six conditions (Grounded, Consistent, Testable, Decided, Bounded, Complete), each mapped to a finding kind, stated once in `design-anti-patterns.md` and shared by author and reviewer; the author reads the code the design relies on, writes a dependency record that spec review validates, and runs a separate checker before the design is approved; input is unconstrained and the design is approved from one digest; the checker reads a draft of what the spec will say, returns the unmet conditions, starts as the spec reviewer starts with its own prompt, and stops the session when it cannot start; the reviewer's findings are failed conditions with a demonstration, never alternative designs, and a behaviour stated as not constrained is closed; a spec re-review after an amendment runs on a fresh reviewer, since resumed reviewers passed after reading only the amendment and whole-document reads then found defects (#145). In one repo's spec reviews about four findings in ten were facts about existing code the author had not read, two of twenty review cycles across two repos passed their first round, and later rounds kept producing new findings.
-2026-11-05: a dispatched plan task's worker runs only the test files its cycle touched; the orchestrator runs the task's acceptance commands (#147).
-2026-11-04: amended by [execution] — `**Files:**` is required on every task and machine-read: bulleted `Create:` / `Modify:` / `Test:` entries of backticked repo-relative paths with an optional trailing note; its paths are the task's scope for Scope widening, and a prose or glob entry is a lint error naming the task and line
-2026-10-06: a changelog entry states the new rule and never quotes the retired one — the changelog is matchable prose, and a quoted retired rule reads as a live assertion; a writing convention for the reviewer, not a sixth lint rule (#128 close-out)
-2026-10-06: Agent files — break-the-code is bounded to one mutant per `**Tests:**` bullet, per execution spec Reviewer write discipline (#134)
-2026-10-05: Agent files — review mutates only in a scratch copy, per execution spec Reviewer write discipline (#127)
-2026-10-03: a Codex session is told how to start a spec or plan reviewer — one `codex exec` command at the standard tier, read-only, with standard input closed — and the planning skill's routing table gains a Codex column, both test-guarded against `TIER_MAP`. Until now the review steps said only "a fresh agent", the skills named Claude models alone, and Codex sessions dispatched reviewers as `sonnet`, then fell back to reviewing their own document. A session that cannot start a cold reviewer now stops; it never self-reviews
-2026-10-03: a plan declares its spec files in a `**Spec files:**` header and its tasks name sections as `[<spec id>] <heading>`, so one plan implements any number of specs and every tool reads them from the plan; `--spec` remains for legacy plans only. An exact heading match now wins over a prefix match. Until now a run took one `--spec`, and a plan amending two specs got coverage checking on one and silence on the other (#62)
-2026-10-03: plan review — a cold reviewer validates a plan against its spec before execution is offered: no plan element contradicts the spec, every requirement in a named section is covered by a plan promise, and plan lint runs before the packet and on the amended plan. Until now the only checks were the author's self-review and a lint rule satisfied by naming a section, so a spec obligation dropped at planning surfaced only at the final review (#97, #113)
-2026-10-03: TDD test scope — verify-GREEN runs the touched test files, the whole suite once at completion (plan close-out for a plan task); coverage is per behavior through a public interface, not per function; lowest level that proves it; the description-asserting anti-pattern covers a stand-in for an effect the harness cannot observe. Replaces "run the full suite" on every cycle and "every new function/method has a test", which drove repeated heavy-suite runs and tests coupled to internals in two downstream repos
-2026-10-02: acceptance clauses are command clauses (`` `<command>` <outcome> ``, outcome from a closed set: `passes`, `exits <N>`, `prints nothing`, `` prints `<text>` `` over combined output) or prose clauses, never executed; a clause beginning with inline code that does not parse is a lint error. Replaces "every inline-code span is a command that must exit 0", which executed version strings and file paths and scored a passing `prints nothing` grep as a failure (#112)
-2026-09-09: amendment re-review is whole-document, never scoped — "scoped to the changed sections" never defined the baseline, and three incompatible readings each satisfied it while covering different things; scoping saved little because the whole-document contradiction question forces a full read regardless (#96 final review)
-
-2026-09-09: the prose exception to execute-don't-substring gains a bar — a mechanical text check must be demonstrated to fail when the thing it guards is violated, and is written against the requirement's meaning rather than its spelling; five checks in the #96 run were green while guarding nothing, including one whose requirement, acceptance command and eponymous test all passed with the violation in place (#98)
-
-2026-09-09: spec review — a cold reviewer validates a spec against the codebase before planning, with a mechanical reference table it owes a disposition on and `design-anti-patterns.md` as its single tuning surface; self-review stays but is no longer the gate; amendments re-enter spec review (#96)
-
-2026-09-09: field clause grammar's clause-block termination widens from `#`–`###` to any heading level (`#` through `######` at column 0), agreeing with `forge_plan._field_text`'s existing boundary — closes the gap where an h4+ heading and the prose beneath it were absorbed into the last clause (#87)
-
-2026-09-09: field clause grammar's block termination set gains a heading line (`#` through `###` at column 0), alongside the blank line and next `**Field:**` — closes the gap where a heading was absorbed into the last clause (#87)
-
-2026-09-09: one field clause grammar for `**Tests:**`, `**Acceptance:**` and `**Global Constraints:**` — marker-alone-plus-bullets or a single-line one-clause value, `;` and `.` literal below the bullet; three lint errors, the two ambiguity checks being detectors rather than splitters; no migration (#87)
-
-2026-09-09: `testing-anti-patterns.md` gets its own contract — ≤600 words, falsifiability principle, five trigger/gate/instead entries, no code or framework names; the TDD pointer fires on three named moments; `**Acceptance:**` gains a Plan documents bullet carrying the environment-gated-skip rule (previously unspec'd) and execute-don't-substring (#85)
-
-2026-09-06: `**Tests:**` is bulleted-form only; the inline `;`-joined form is rejected and lint-checked (#60)
-2026-09-06: amended by [execution] — `**Tests:**` is machine-read plan grammar, one `t<N>.t<M>` checklist item per case (#60)
-
-2026-09-05: consolidated from three dated specs — phase1 pipeline-skill-edits, phase2 execution-efficiency, living-specs (#47)
-2026-09-05: deliberate exception to newest-is-anchor — living-specs (2026-09-05) is the newest source but covers only the spec-document convention, so phase2 execution-efficiency (2026-07-02) supplies the spine and living-specs contributes the Spec documents section; its Self-migration section is dropped, having been performed by this merge (#47)
-2026-09-05: dropped phase1 "Unchanged by this phase" — a phase-scoped delta statement, and its claims no longer hold: `hooks/session-start` now supplies constraints rather than being continuity-only (#47)
-2026-09-05: dropped phase1 §1.1's gear-2 "DECISIONS entry if something was genuinely decided" and §1.4's "the why lives in DECISIONS" — the decision log is frozen; rationale lives in the PR body and durable rules in `docs/forge/constraints.md` (#45)
-2026-09-05: dropped phase2 "Acceptance" and "Out of scope" — one-time phase gates, satisfied and expired (#47)
-2026-09-05: dropped from phase2's Execution section rewrite the context-lifetime inline rule, the trivial-batch and rework-guardrail wording, and the proportional-review, final-review and deferral rules — all superseded, and now owned by the execution spec; what survives here is the document-and-script side: file-referenced briefs, the thin-orchestrator contract (one-paragraph worker reports, diffs travelling reviewer-to-file rather than through orchestrating context), and the end-of-plan summary's content (#47)
-2026-09-05: dropped phase2 §1's tier-down preference (fully enumerated interfaces and test cases → prefer the lower tier) — reversed by tier-policy-recalibration, which makes standard the floor and requires demonstrated mechanicalness to move down; tier policy is the execution spec's (#47)
-2026-09-05: dropped living-specs "Motivating defect", "Testing", "Acceptance", "Out of scope" — narrative of how the convention arrived plus one-time phase gates; the lint rules they tested are stated under Lint (#47)
-2026-09-05: dropped living-specs' enumerated citation-migration list — a one-time worklist; the standing rule is kept under Citations (#47)
-
-2026-07-03: review-packet fence length adapts to diff content; error-path tests pin relayed stderr text
-2026-10-31: the spec-review packet names the hunting list by absolute plugin path; reference resolution skips binary files and fails loud on any other grep output shape
-2026-11-02: the spec-review packet lists every heading as a Section names JSON string and says a finding's `section` is one of them copied verbatim; the reviewer owes exactly one reference entry per listed ref and none other; the plan-review packet prints section-table headings as JSON strings and adds a Spec headings list for `contradiction`/`spec-defect` findings — 45 of 256 document-review verdicts were rejected for names not copied as listed
-2026-11-02: spec review lints the spec under review before building its packet or validating its verdict, so a `system` id that disagrees with its filename fails when the spec is written or amended (#142)
