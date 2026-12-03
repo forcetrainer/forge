@@ -15,7 +15,7 @@ issues holding deferred work and the program/phase decomposition. `scripts/forge
 is the only author of both; `scripts/forge_memory_store.py` holds the two backends.
 
 There is no decision log, no roadmap file, and no deferrals file. Rationale — "we chose
-X over Y because Z" — lives in PR bodies and in spec changelogs.
+X over Y because Z" — lives in PR bodies and commit messages.
 
 ## Records
 
@@ -307,7 +307,7 @@ Most land on a spec reference. That is correct — it keeps `constraints.md` sma
 
 ### No decision log
 
-Rationale lives in PR bodies and spec changelogs. There is no "log the decision" step in
+Rationale lives in PR bodies and commit messages. There is no "log the decision" step in
 brainstorming or planning. Consequence, accepted: "why did we choose X" is a PR search,
 not a file read.
 

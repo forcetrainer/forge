@@ -22,8 +22,8 @@ filling spec-implied behavior is gear 2.
 - **Gear 2** — delta to an already-spec'd system: name the owning spec in
   `docs/forge/specs/`; present the design in conversation, one paragraph max; one
   approval gate; hand off directly to the tdd skill — no spec file, no plan file,
-  planning skill skipped; after execution amend the owning spec in place with a
-  changelog line, committed with the change.
+  planning skill skipped; after execution amend the owning spec in place, committed
+  with the change (Spec history).
 - **Gear 3** — the full brainstorming flow.
 
 Tripwires, both mandatory: cannot name the owning spec → gear 3; the design stops
@@ -168,7 +168,7 @@ dropped, so the table is signal rather than noise. Each path/symbol reference re
 against the repo or does not; a symbol resolves against text files only, since a spec
 never refers to bytes inside a binary file. An unresolved reference is **legal**: a spec for a system
 not yet built names files that do not exist. The table is therefore a **checklist, not a
-rule** — it is not a sixth lint rule, and Lint's five stand.
+rule** — it is not a fourth lint rule, and Lint's three stand.
 
 **The reviewer owes a disposition on every unresolved reference** — `intended-new`,
 `wrong`, or `unverifiable`, each with evidence: exactly one entry per listed reference,
@@ -258,7 +258,7 @@ whose text differs from the spec inside that packet. The reviewer checks those s
 and every statement elsewhere in the spec that an amendment makes stale or contradicts;
 the whole spec still travels in the packet for that purpose. A scoped round owes no
 record coverage. The baseline is the text the previous reviewer was given, so nothing
-amended since the last review escapes; a changelog line is not an amended section, and
+amended since the last review escapes; a kept legacy changelog is not an amended section, and
 a scoped round with no amended section is a contract error.
 
 **Amending between rounds.** Two rules bind the author, because a narrow fix is where
@@ -294,7 +294,7 @@ supersedes:
   Absent — not an empty list — on a spec that supersedes nothing.
 
 No date field. A document recording when it was last touched grows a second history
-competing with git and the changelog.
+competing with git.
 
 ### Spec style
 
@@ -305,31 +305,31 @@ toward decision-relevant, not short — edge-case naming, interfaces, and accept
 criteria stay. Code appears as contract, never solution: interface signatures without
 bodies, data and wire-format examples, algorithms that are themselves the requirement.
 
-### Spec changelog
+### Spec history
 
-Every living spec ends with `## Changelog`. One line per amendment:
+A spec carries no history: no changelog, no dated amendment lines, no record of retired
+rules. Every agent that reads a spec reads all of it, and a line about what used to be
+true reads as one that still is. History lives in git and GitHub: the commit amending a
+spec states what changed, and the reason goes in the commit message and the PR body —
+where a repo squash-merges, the PR body is the durable record. A cross-spec amendment is
+one commit or PR touching every spec it changes.
 
-```
-2026-09-05: <what changed> (<issue, PR, or commit>)
-```
+**Legacy changelogs.** A spec written before this rule may still end in `## Changelog`.
+Spec review stops on one: `forge_docreview.py --spec` exits non-zero naming the
+heading's line, before any packet is built or verdict validated. The author asks the
+user whether to remove it — from this spec, or from every spec in `docs/forge/specs/`
+that has one.
+- Yes: `--remove-changelog` deletes the section — its heading through the line before
+  the next level-1 or level-2 heading, or to the end of the file — the removal is
+  committed on its own, and review reruns.
+- No: review reruns with `--keep-changelog`. The section stays, the packet leaves it
+  out, no entry is added to it, and the next review asks again.
 
-A cross-spec amendment — a change to system A that alters what B asserts — is recorded
-in B, naming the changing system in brackets after `amended by`:
+A gear 2 amendment, which runs no spec review, asks the same question before amending.
 
-```
-2026-09-05: amended by [pipeline] — spec filenames drop their date prefix (#47)
-```
-
-The bracketed id must name a system that exists. This is what makes a cross-system
-change visible from the amended document, not only from the changing one.
-
-An entry states the new rule and the reason; it never quotes the retired one. The
-changelog is prose inside the document, and an agent reading or grepping the file
-matches it like any other paragraph — a quoted retired rule is an assertion the
-document no longer makes, sitting where a reader can take it for one. "Under the old
-rule X happened" names the consequence without restating the rule; that is enough for
-the record, and git holds the exact prior text. This is a writing convention adjudicated
-by the spec reviewer, not a lint rule.
+Only the exact heading `## Changelog` outside a code fence is matched — the one form
+forge prescribed. Nothing looser is guessed at: `## Amendments to other specs` is a
+live requirement, not history.
 
 ### Merge method — anchor and fold
 
@@ -339,26 +339,24 @@ the newest already describes current state — and the older sources contribute 
 claims still true. A claim contradicted by a later source is dropped; a claim a later
 source restates is kept once, in the anchor's words. The merged document describes
 **what is true now**: no phase numbers, no "X changed to Y", no narrative of how the
-system arrived. That history is in the archive, the changelog, and git.
+system arrived. That history is in the archive and git.
 
 **Section accounting.** The merge is lossy and nothing mechanical catches loss, so
 accounting is manual and required. `grep '^## ' <source specs>` is the inventory.
 Every section in it is either **present** — its content lives in the merged document,
-under any heading — or **dropped** — named in the merged document's changelog with the
+under any heading — or **dropped** — named in the merge's PR body with the
 reason it is no longer true. A section that is neither is a defect. This is the
 acceptance criterion for a merge; it is a list a reviewer walks, not a judgment call.
 
 ### Lint
 
-Five rules in `scripts/forge_lint.py`, applied to a living spec. No sixth. Spec
+Three rules in `scripts/forge_lint.py`, applied to a living spec. No fourth. Spec
 review's reference table is not a rule and does not become one — an unresolved
 reference is legal and is adjudicated by the reviewer, not by lint.
 
 1. The filename carries no `YYYY-MM-DD` prefix.
 2. Frontmatter parses, and `system` equals the filename stem.
 3. Every `supersedes` path resolves to a file that exists.
-4. `## Changelog` is present, and every entry matches `YYYY-MM-DD: <text>`.
-5. Every bracketed id in a cross-spec `amended by` entry names a system that exists.
 
 Applied to each spec a plan declares at run start; to the spec under review, before
 spec review builds its packet or validates its verdict — any defect is a non-zero exit

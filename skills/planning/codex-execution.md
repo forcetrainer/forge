@@ -194,8 +194,7 @@ field apply.
 
 **Terminal doc-sync stage:** once final review passes, the runner dispatches
 one more `codex exec` call that reconciles **existing** documentation to the
-shipped whole-plan diff (its brief lists spec paths and named sections, not spec text) — stale references, changed signatures/behavior, spec
-changelog entries. It never authors new docs (that would be new scope the run
+shipped whole-plan diff (its brief lists spec paths and named sections, not spec text) — stale references and changed signatures/behavior. It never authors new docs (that would be new scope the run
 never takes on unasked), never touches code, and never
 reconciles issue status — closing an issue is planning's job, not doc-sync's.
 Landed edits commit as `docs: sync`; no drift found → no commit. A

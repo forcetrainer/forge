@@ -276,8 +276,9 @@ rule, it is inert when no merge base resolves, and a legacy plan is exempt.
 
 **`## Changelog` and `## Risks / constraints` are exempt.** Both are structurally
 unbuildable: every other section states a requirement a task can deliver, while these
-two record history and judgment. No task is ever assigned to add a changelog line or a
-risk entry, so demanding they be claimed would train the reader to ignore the rule. The
+two record history and judgment. No task is ever assigned to a risk entry or to a
+legacy changelog not yet removed (`pipeline` spec: Spec history), so demanding they be
+claimed would train the reader to ignore the rule. The
 exemption is that principle, not a list to extend — a section is exempt because nothing
 in it can be built, never because claiming it is inconvenient. An unclaimed
 changed section means the plan cannot deliver what the spec now asserts, and that gap
@@ -597,10 +598,17 @@ the stated JSON object, or that has an empty `dependencies` and a null `waiver`,
 entry missing a field, a `file` that is not tracked, or a `symbol` absent from its
 `file`, is a contract error naming the entry and the cause; no packet is built.
 
+A spec with a legacy `## Changelog` stops both modes, naming the heading's line, until
+the user answers (`pipeline` spec: Spec history). `--remove-changelog` rewrites the spec
+without the section and exits; it takes no record, and a spec without the section is a
+contract error naming it. `--keep-changelog` runs either mode against the spec without
+the section: the packet never shows it, and the verdict is validated against the same
+text. The two together, or either with `--plan`, is a contract error.
+
 Both modes also take `--prior-packet <path>`, the previous round's packet, which makes
 the round a **scoped** re-review (`pipeline` spec: Spec review, Rounds). The packet gains
 a `# Review scope` section naming every section whose text differs from the spec inside
-that packet, a section added since included and the changelog excluded, and still
+that packet, a section added since included and a kept legacy changelog excluded, and still
 carries the whole spec. A changed heading level counts as a difference, a change above
 the first heading is named as such, and a section removed since is listed as removed. A scoped verdict owes no record coverage. A prior packet that
 cannot be read, that is not a spec review packet, or against which no section differs
@@ -1529,8 +1537,7 @@ context.
 
 **Codex only.** After the final review **passes** — never before, so a code defect can
 never be masked as doc drift — one dispatch reconciles **existing** documentation against
-the shipped whole-plan diff: stale references, changed signatures or behavior, spec
-changelog entries the diff made inaccurate. It is bounded to reconciliation: it never
+the shipped whole-plan diff: stale references and changed signatures or behavior. It is bounded to reconciliation: it never
 authors new documentation, never touches code, and never reconciles issue status, because
 authoring new docs is new scope, which the run never takes on unasked.
 
