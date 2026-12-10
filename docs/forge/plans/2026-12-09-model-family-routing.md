@@ -31,6 +31,7 @@
 - `Resolution.models: {tier: (model_slug, effort)}`, `Resolution.warnings: [str]`, and `Resolution.supported_efforts: {tier: [str]}` (copied from the catalog entry, for `run.json`).
 - `ResolutionError(Exception)`, message naming what the Errors table requires.
 - CLI `python3 scripts/forge_models.py model <tier>`: slug on stdout, warnings on stderr, exit 0; error on stderr, empty stdout, exit 1.
+- `main(argv, tier_map=None) -> int`: the CLI entry; `tier_map` defaults to `forge_common.TIER_MAP`, and Task 1's CLI tests pass a family map, since `TIER_MAP` becomes families only in Task 3.
 
 **Tests:**
 - resolves each tier to the highest-version listed candidate of its family (sol → 6.2, luna → 6)
@@ -55,7 +56,6 @@
 
 **Acceptance:**
 - `.venv/bin/python -m pytest -q tests/test_forge_models.py` passes
-- `env CODEX_HOME=tests/fixtures/codex XDG_CONFIG_HOME=/nonexistent python3 scripts/forge_models.py model standard` prints `gpt-6.2-sol`
 
 **Tier:** standard
 
@@ -119,6 +119,7 @@
 
 **Acceptance:**
 - `.venv/bin/python -m pytest -q` passes
+- `env CODEX_HOME=tests/fixtures/codex XDG_CONFIG_HOME=/nonexistent python3 scripts/forge_models.py model standard` prints `gpt-6.2-sol`
 - `grep -rn "gpt-6" skills/` exits 1
 - `.venv/bin/python -c "import sys; sys.path.insert(0,'scripts'); import forge_common as f; assert f.TIER_MAP == {'trivial': ('luna','high'), 'standard': ('sol','medium'), 'complex': ('sol','high')}"` passes
 
