@@ -26,8 +26,9 @@
 
 **Interface:**
 - `catalog_path() -> str` and `override_path() -> str`, honouring `$CODEX_HOME` and `$XDG_CONFIG_HOME`.
-- `resolve(tier_map, catalog_path, override_path, tiers=None) -> Resolution`; `tiers` limits resolution and validation to the named tiers (the CLI passes one).
-- `Resolution.models: {tier: (slug, effort, supported_efforts)}`, `Resolution.warnings: [str]`.
+- `resolve(tier_map, catalog_path, override_path) -> Resolution`, resolving every tier.
+- `resolve_tier(tier_map, tier, catalog_path, override_path) -> Resolution`, resolving and validating only `tier` (the CLI's path).
+- `Resolution.models: {tier: (model_slug, effort)}`, `Resolution.warnings: [str]`, and `Resolution.supported_efforts: {tier: [str]}` (copied from the catalog entry, for `run.json`).
 - `ResolutionError(Exception)`, message naming what the Errors table requires.
 - CLI `python3 scripts/forge_models.py model <tier>`: slug on stdout, warnings on stderr, exit 0; error on stderr, empty stdout, exit 1.
 
@@ -39,6 +40,7 @@
 - rejects a candidate whose `supported_reasoning_levels` is not a list of objects with string `effort`, naming the entry index
 - rejects a catalog that is not an object with a `models` list, naming "top level"
 - a missing catalog errors naming its path and "run codex once to create it"
+- a catalog that is not parseable JSON errors naming its path
 - an absent override file yields the shipped families
 - a partial override changes only the listed tiers
 - an override with an unknown key, a non-string value, a value not matching `^[a-z]+$`, or unparseable JSON errors naming the file and key
@@ -75,16 +77,19 @@
 
 **Depends on:** Task 1
 
-### Task 3: Runner resolves families once per run
+### Task 3: Runner resolves families once per run; mirrors follow
 - [ ] Done
 
 **Files:**
 - Modify: `scripts/forge_common.py` (`TIER_MAP` becomes `{tier: (family, effort)}` with luna·high, sol·medium, sol·high)
 - Modify: `scripts/forge-run.py` (resolve at run start, thread resolved models to every dispatcher, effort-override checks, `run.json` `models`, contract-error handler preserves `models`)
 - Modify: `scripts/forge_receipts.py` (`write_run_json` takes `models`; a reader for persisted `models`)
-- Test: `tests/test_forge_dispatch.py`, `tests/test_forge_review.py`, `tests/test_forge_resume.py`, `tests/test_forge_final_review.py`, `tests/test_forge_loop.py`
+- Modify: `skills/planning/SKILL.md` (routing table Codex column `family · effort`; mirror sentence)
+- Modify: `skills/planning/codex-execution.md` (Document reviews on Codex as resolver step then `codex exec -m <model>`; stop rule; reviewer routing prose)
+- Modify: `skills/brainstorming/SKILL.md` (step 5 checker uses the whole Document reviews on Codex section, resolver step included)
+- Test: `tests/test_forge_dispatch.py`, `tests/test_forge_review.py`, `tests/test_forge_resume.py`, `tests/test_forge_final_review.py`, `tests/test_forge_loop.py`, `tests/test_forge_docs.py`
 
-**Spec:** [codex-runner] Tier mapping, [codex-runner] Model resolution, [codex-runner] Receipts and run state, [codex-runner] Resume, [codex-runner] Live logs, [codex-runner] Monitor
+**Spec:** [codex-runner] Tier mapping, [codex-runner] Model resolution, [codex-runner] Receipts and run state, [codex-runner] Resume, [codex-runner] Live logs, [codex-runner] Monitor, [execution] Routing — model and effort per tier, [pipeline] Spec review, [pipeline] Spec authoring
 
 **Interface:**
 - `forge_receipts.write_run_json(..., models=...)`; `forge_receipts._read_models(run_dir) -> dict | None`.
@@ -98,32 +103,13 @@
 - a later phase write and a contract-error write both keep `models`
 - a resume reuses recorded `models` and never reads the catalog (catalog removed before resume still resumes)
 - a resume of a run dir without `models` resolves and records them
+- a resume of a run dir without `models` whose resolution fails writes `contract-error` and keeps the prior `run.json` fields
+- a resume of a run dir without `models` prints the lag warning for an overridden lagging tier
 - on a first run, an `--effort` override the resolved model does not support fails before the run dir exists, naming task, model and effort
 - on a resume, an unsupported `--effort` bump fails at dispatch against the recorded `supported_efforts` and writes `contract-error` to `run.json`
 - a resolution error on a first run exits 1 and writes no `run.json`
 - the lag warning prints to stderr at first-run resolution and not on a resume that reuses `models`
 - a per-task effort override changes the effort but never the model
-
-**Acceptance:**
-- `.venv/bin/python -m pytest -q tests/test_forge_dispatch.py tests/test_forge_review.py tests/test_forge_resume.py tests/test_forge_final_review.py tests/test_forge_loop.py` passes
-- `.venv/bin/python -c "import sys; sys.path.insert(0,'scripts'); import forge_common as f; assert f.TIER_MAP == {'trivial': ('luna','high'), 'standard': ('sol','medium'), 'complex': ('sol','high')}"` passes
-
-**Tier:** standard
-
-**Depends on:** Task 1, Task 2
-
-### Task 4: Skill mirrors and the two-step Codex document review
-- [ ] Done
-
-**Files:**
-- Modify: `skills/planning/SKILL.md` (routing table Codex column `family · effort`; mirror sentence)
-- Modify: `skills/planning/codex-execution.md` (Document reviews on Codex as resolver step then `codex exec -m <model>`; stop rule; reviewer routing prose)
-- Modify: `skills/brainstorming/SKILL.md` (step 5 checker uses the whole Document reviews on Codex section, resolver step included)
-- Test: `tests/test_forge_docs.py`
-
-**Spec:** [codex-runner] Tier mapping, [execution] Routing — model and effort per tier, [pipeline] Spec review, [pipeline] Spec authoring
-
-**Tests:**
 - the planning skill's routing table Codex column equals `TIER_MAP` as `family · effort`
 - the execution spec's routing table Codex column equals `TIER_MAP` as `family · effort`
 - the Document reviews on Codex section carries the resolver command, the stop-on-non-zero rule, and `-m <model>`
@@ -132,10 +118,10 @@
 - the brainstorming skill's checker instruction references the resolver step
 
 **Acceptance:**
-- `.venv/bin/python -m pytest -q tests/test_forge_docs.py` passes
 - `.venv/bin/python -m pytest -q` passes
 - `grep -rn "gpt-6" skills/` exits 1
+- `.venv/bin/python -c "import sys; sys.path.insert(0,'scripts'); import forge_common as f; assert f.TIER_MAP == {'trivial': ('luna','high'), 'standard': ('sol','medium'), 'complex': ('sol','high')}"` passes
 
 **Tier:** standard
 
-**Depends on:** Task 3
+**Depends on:** Task 1, Task 2
