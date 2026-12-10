@@ -169,17 +169,17 @@ is a human decision among:
 tasks skip reviewer dispatch (acceptance commands are the whole
 verification), standard and complex tasks get a reviewer dispatched via
 `codex exec` after acceptance passes. Model/effort per tier lives in
-`forge-run.py`'s `TIER_MAP`. Reviewer dispatch is at the **task's own tier**
+`forge-run.py`'s `TIER_MAP`, as a family and an effort; the runner resolves each family to the newest model in Codex's catalog once, at run start, and pins that model in every dispatch. Reviewer dispatch is at the **task's own tier**
 with fresh context, reading `TIER_MAP` directly — the reviewer's value is an
 independent pass, not a stronger model. The formerly-separate reviewer-model
 table is retired outright. The one other copy of these values is the Codex
-column of the routing table in `SKILL.md` and the command under Document
-reviews on Codex, below; a test fails if either differs from `TIER_MAP`, so
-neither can go silently stale on a model-churn edit.
+column of the routing table in `SKILL.md` and the effort in the command under
+Document reviews on Codex, below; a test fails if either differs from
+`TIER_MAP`, so neither can go silently stale on a tier edit.
 
 **Final review:** once every task passes, the runner dispatches one more
 `codex exec` call, at the model/effort for the **plan's highest task tier**
-(read from `TIER_MAP` — not a pinned sol/high), against the whole-plan diff
+(read from `TIER_MAP` and resolved to the run's model — not a pinned sol/high), against the whole-plan diff
 and the plan's specs — integration issues a per-task review can't see. Its packet lists each declared spec's path and the sections the tasks name, never spec text; the reviewer reads the files itself. It now runs
 through the **same disposition matrix + convergence loop** as a per-task
 review: a fix dispatch reworks its own in-diff/contract-breaking findings,
@@ -330,11 +330,21 @@ the only dispatch path a plan ever goes through.
 
 ## Document reviews on Codex
 
-Spec review (brainstorming skill, step 8) and plan review (planning skill) each need a cold reviewer. `forge-run.py` does not start it — the session does, with this command. Use it as written; never pick a model from the Claude columns of the routing table.
+Spec review (brainstorming skill, step 8) and plan review (planning skill) each need a cold reviewer. `forge-run.py` does not start it — the session does, in two steps. Use them as written; never pick a model from the Claude columns of the routing table.
+
+**Step 1 — resolve the model.** Run:
+
+```bash
+python3 "$CLAUDE_PLUGIN_ROOT/scripts/forge_models.py" model standard
+```
+
+A non-zero exit means the cold reviewer cannot be started: stop, relay the script's stderr to the user, and never run `codex exec`. On exit 0 the printed slug is `<model>` below.
+
+**Step 2 — run the reviewer.** Pass the slug as `-m <model>`:
 
 ```bash
 codex exec -c agents.enabled=false --disable multi_agent_v2 --disable memories \
-  -m gpt-6.1-sol -c model_reasoning_effort=medium \
+  -m <model> -c model_reasoning_effort=medium \
   -c 'sandbox_mode="read-only"' \
   --output-last-message <verdict-file> \
   "Your review packet is the file <packet-path>. Read it and follow it exactly. Reply with the verdict JSON object and nothing else." \
@@ -342,11 +352,11 @@ codex exec -c agents.enabled=false --disable multi_agent_v2 --disable memories \
 ```
 
 - **`< /dev/null` is required.** With a prompt argument and an open standard input, `codex exec` waits for more input and never starts; closing it is what lets the command run unattended.
-- **The authoring checker** (brainstorming skill, step 5) uses this same command, with this prompt in place of the packet prompt: "Your material is the file <material-path>. Read it and follow it exactly. Reply with the unmet conditions — per item the condition, the place in the draft and the evidence — or state that none is unmet." Its reply is taken from the last message; no script validates it.
-- **Model and effort** are the standard tier's, from the routing table in `SKILL.md`.
+- **The authoring checker** (brainstorming skill, step 5) uses these same two steps, resolver included, with this prompt in place of the packet prompt: "Your material is the file <material-path>. Read it and follow it exactly. Reply with the unmet conditions — per item the condition, the place in the draft and the evidence — or state that none is unmet." Its reply is taken from the last message; no script validates it.
+- **Model and effort** are the standard tier's: the model is the slug step 1 printed, the effort the literal above, which a test keeps equal to `TIER_MAP`'s standard effort.
 - **The verdict** is the reviewer's last message: `--output-last-message` writes it to `<verdict-file>`, which is the file `forge_docreview.py --verdict` validates. The reviewer is read-only (this document-review command, not a runner dispatch) and writes no file itself.
 - **Scripts** live at the plugin root: `../../scripts/` from this skill directory. Do not search the working repo for them.
 - **An invalid verdict** gets one retry: run the command again, adding the defect list `forge_docreview.py` printed to the prompt after the packet path. A second invalid verdict is a contract error. Codex has no handle on the first reviewer to resume, so the retry is the fresh-reviewer form the skills name as the fallback.
-- **A re-review after an amendment** is the same command on the rebuilt packet.
-- **If the command fails to start a reviewer** — an unsupported model, a rejected flag, a non-zero exit with no verdict — stop and tell the user what failed. Do not retry with a different model, and never substitute a self-review: a first review is cold, or it has not happened.
+- **A re-review after an amendment** is the same two steps on the rebuilt packet.
+- **If either step fails to start a reviewer** — a non-zero resolver exit, an unsupported model, a rejected flag, a non-zero exit with no verdict — stop and tell the user what failed. Do not retry with a different model, and never substitute a self-review: a first review is cold, or it has not happened.
 

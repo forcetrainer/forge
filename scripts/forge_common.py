@@ -38,11 +38,13 @@ eb = _load_sibling("forge_run_extract_brief", "extract-brief.py")
 rp = _load_sibling("forge_run_review_packet", "review-packet.py")
 
 
-# Tier -> (model, model_reasoning_effort). Single update point on model churn.
+# Tier -> (family, model_reasoning_effort). A family is the <family> part of a
+# catalog slug gpt-<version>-<family>; forge_models.py resolves each to the
+# newest model at run start. Single update point on tier churn.
 TIER_MAP = {
-    "trivial": ("gpt-6-luna", "low"),
-    "standard": ("gpt-6.1-sol", "medium"),
-    "complex": ("gpt-6.1-sol", "high"),
+    "trivial": ("luna", "high"),
+    "standard": ("sol", "medium"),
+    "complex": ("sol", "high"),
 }
 # Argument groups for every `codex exec` the runner spawns, cold and resume
 # alike. Single update point, as TIER_MAP is for models: subagents and memories

@@ -70,6 +70,42 @@ def read_run_specs(run):
     return []
 
 
+def _read_models(run_dir):
+    """The ``models`` map persisted in an existing ``run.json`` —
+    ``{tier: {"model", "effort", "supported_efforts"}}`` — or ``None`` when
+    there is no readable run.json or it carries none (a run written before the
+    field existed), so the caller resolves and records them. A present but
+    malformed map raises, naming run.json and the defect."""
+    path = os.path.join(run_dir, "run.json")
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            run = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(run, dict) or "models" not in run:
+        return None
+    models = run["models"]
+    where = "{}: 'models'".format(path)
+    if not isinstance(models, dict):
+        raise RuntimeError("{} must be an object of tier -> entry".format(where))
+    from forge_common import TIER_MAP
+    for tier in TIER_MAP:
+        entry = models.get(tier)
+        if not isinstance(entry, dict):
+            raise RuntimeError("{} has no entry for tier '{}'".format(where, tier))
+        for key in ("model", "effort"):
+            if not isinstance(entry.get(key), str) or not entry[key]:
+                raise RuntimeError(
+                    "{} tier '{}': '{}' must be a non-empty string".format(
+                        where, tier, key))
+        sup = entry.get("supported_efforts")
+        if not isinstance(sup, list) or not all(isinstance(x, str) for x in sup):
+            raise RuntimeError(
+                "{} tier '{}': 'supported_efforts' must be a list of strings"
+                .format(where, tier))
+    return models
+
+
 def _read_specs(run_dir):
     """The spec set recorded in an existing ``run.json``, or None when there is
     no readable prior run or it recorded none (a fresh run has nothing to
@@ -339,7 +375,7 @@ def write_run_json(run_dir, plan_path, spec_paths, status, task_summaries, base_
                    started_at=None, updated_at=None, pid=None,
                    deferrals=None, autofix_mode=None, doc_sync=None, threads=None,
                    seeded_findings=None, halt=None, approved=None,
-                   unverified=None, widenings=None):
+                   unverified=None, widenings=None, models=None):
     """Write ``run.json``. ``spec_paths`` is the run's spec set (a list of
     paths, possibly empty), recorded absolute under ``specs``; None records
     nothing, for a caller that could not determine the set. The progress
@@ -384,7 +420,12 @@ def write_run_json(run_dir, plan_path, spec_paths, status, task_summaries, base_
     ``widenings`` is the aggregate of every passing review's accepted
     widenings and every trivial task's unarbitrated ones
     (``aggregate_widenings``); omitted on None, read back on resume, and —
-    like ``unverified`` — passed by every write."""
+    like ``unverified`` — passed by every write.
+    ``models`` is the run's resolved model map, ``{tier: {"model", "effort",
+    "supported_efforts"}}``: written with the first ``running`` write and — like
+    ``base_commit`` — passed by every later write, the contract-error handler
+    reading it back with ``_read_models``; omitted on None (a run dir that
+    predates the field)."""
     os.makedirs(run_dir, exist_ok=True)
     data = {
         "plan": os.path.abspath(plan_path),
@@ -411,6 +452,7 @@ def write_run_json(run_dir, plan_path, spec_paths, status, task_summaries, base_
         ("halt", halt),
         ("unverified", unverified),
         ("widenings", widenings),
+        ("models", models),
     ):
         if value is not None:
             data[key] = value

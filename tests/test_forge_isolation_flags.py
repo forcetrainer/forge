@@ -66,26 +66,26 @@ class IsolationFlagsTests(unittest.TestCase):
         """Run every dispatch shape once; return {shape: argv}."""
         calls = {
             "worker-cold": lambda: forge_run.dispatch_worker(
-                self.task, self.brief, self.fake, self.run_dir),
+                self.task, self.brief, self.fake, self.run_dir, models=FIXTURE_MODELS),
             "worker-resume": lambda: forge_run.dispatch_worker(
-                self.task, self.brief, self.fake, self.run_dir, resume_thread="th-1"),
+                self.task, self.brief, self.fake, self.run_dir, resume_thread="th-1", models=FIXTURE_MODELS),
             "reviewer-cold": lambda: forge_run.dispatch_reviewer(
-                self.task, self.packet, self.fake, self.run_dir, cwd=self.repo),
+                self.task, self.packet, self.fake, self.run_dir, cwd=self.repo, models=FIXTURE_MODELS),
             "reviewer-resume": lambda: forge_run.dispatch_reviewer(
                 self.task, self.packet, self.fake, self.run_dir, resume_thread="th-1",
-                cwd=self.repo),
+                cwd=self.repo, models=FIXTURE_MODELS),
             "final-cold": lambda: forge_run.dispatch_final_review(
-                self.packet, self.fake, self.run_dir, "standard", cwd=self.repo),
+                self.packet, self.fake, self.run_dir, "standard", cwd=self.repo, models=FIXTURE_MODELS),
             "final-resume": lambda: forge_run.dispatch_final_review(
                 self.packet, self.fake, self.run_dir, "standard", resume_thread="th-1",
-                cwd=self.repo),
+                cwd=self.repo, models=FIXTURE_MODELS),
             "fixer-cold": lambda: forge_run.dispatch_final_review_fix(
-                self.brief, self.fake, self.run_dir, "standard", 1),
+                self.brief, self.fake, self.run_dir, "standard", 1, models=FIXTURE_MODELS),
             "fixer-resume": lambda: forge_run.dispatch_final_review_fix(
-                self.brief, self.fake, self.run_dir, "standard", 1, resume_thread="th-1"),
+                self.brief, self.fake, self.run_dir, "standard", 1, resume_thread="th-1", models=FIXTURE_MODELS),
             "docsync-cold": lambda: forge_run.dispatch_doc_sync(
                 [self.spec], "deadbeef", "diff --git a b\n", self.run_dir, "standard",
-                self.fake, self.d),
+                self.fake, self.d, models=FIXTURE_MODELS),
         }
         out = {}
         for name, call in calls.items():

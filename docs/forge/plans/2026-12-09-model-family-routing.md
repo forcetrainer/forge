@@ -78,7 +78,7 @@
 **Depends on:** Task 1
 
 ### Task 3: Runner resolves families once per run; mirrors follow
-- [ ] Done
+- [x] Done — passed, 3 attempts
 
 **Files:**
 - Modify: `scripts/forge_common.py` (`TIER_MAP` becomes `{tier: (family, effort)}` with luna·high, sol·medium, sol·high)

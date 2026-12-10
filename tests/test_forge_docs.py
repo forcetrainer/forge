@@ -440,8 +440,22 @@ def _routing_rows():
 def test_planning_skill_routing_table_carries_the_codex_tier_map():
     rows = _routing_rows()
     assert set(rows) == set(forge_common.TIER_MAP)
-    for tier, (model, effort) in forge_common.TIER_MAP.items():
-        assert rows[tier][-1] == "{} · {}".format(model, effort), rows[tier]
+    for tier, (family, effort) in forge_common.TIER_MAP.items():
+        assert rows[tier][-1] == "{} · {}".format(family, effort), rows[tier]
+
+
+EXECUTION_SPEC_PATH = REPO_ROOT / "docs" / "forge" / "specs" / "execution.md"
+
+
+def test_execution_spec_routing_table_carries_the_codex_tier_map():
+    rows = {}
+    for line in EXECUTION_SPEC_PATH.read_text().splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if cells and cells[0] in forge_common.TIER_MAP:
+            rows[cells[0]] = cells
+    assert set(rows) == set(forge_common.TIER_MAP)
+    for tier, (family, effort) in forge_common.TIER_MAP.items():
+        assert rows[tier][-1] == "{} · {}".format(family, effort), rows[tier]
 
 
 def _codex_doc_review_section():
@@ -452,10 +466,37 @@ def _codex_doc_review_section():
     return text[start:] if end == -1 else text[start:start + 1 + end]
 
 
-def test_codex_doc_review_command_uses_the_runners_model_and_flags():
+RESOLVER_COMMAND = (
+    'python3 "$CLAUDE_PLUGIN_ROOT/scripts/forge_models.py" model standard')
+
+
+def test_codex_doc_review_resolves_the_model_then_passes_it_as_m():
     section = _codex_doc_review_section()
-    model, effort = forge_common.TIER_MAP["standard"]
-    assert "-m {}".format(model) in section
+    assert RESOLVER_COMMAND in section
+    assert "-m <model>" in section
+    # the resolver step precedes the codex exec command
+    assert section.index(RESOLVER_COMMAND) < section.index("codex exec")
+    _, effort = forge_common.TIER_MAP["standard"]
     assert "model_reasoning_effort={}".format(effort) in section
     isolation = " ".join(forge_common.CODEX_ISOLATION_ARGS)
     assert isolation in section, isolation
+
+
+def test_codex_doc_review_stops_on_a_non_zero_resolver_exit():
+    section = _codex_doc_review_section()
+    assert "non-zero" in section
+    assert "stderr" in section
+    assert "never run" in section.lower() or "does not run" in section.lower()
+
+
+def test_codex_doc_review_section_names_no_gpt_slug():
+    assert "gpt-" not in _codex_doc_review_section()
+
+
+def test_brainstorming_checker_references_the_resolver_step():
+    text = (REPO_ROOT / "skills" / "brainstorming" / "SKILL.md").read_text()
+    checker = next(
+        ln for ln in text.splitlines()
+        if "Start it as the spec reviewer starts (step 8)" in ln)
+    assert "resolver" in checker
+    assert "Document reviews on Codex" in checker
