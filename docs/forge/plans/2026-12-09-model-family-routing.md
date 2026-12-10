@@ -62,7 +62,7 @@
 **Depends on:** nothing.
 
 ### Task 2: Test harness isolates the catalog and override
-- [ ] Done
+- [x] Done — passed, 1 attempt
 
 **Files:**
 - Create: `tests/conftest.py` (autouse fixture setting `CODEX_HOME` to `tests/fixtures/codex` and `XDG_CONFIG_HOME` to an empty per-test temp dir)
