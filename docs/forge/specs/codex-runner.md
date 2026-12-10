@@ -166,16 +166,17 @@ catalog_path() -> str     # $CODEX_HOME/models_cache.json, else ~/.codex/models_
 override_path() -> str    # $XDG_CONFIG_HOME/forge/models.json, else ~/.config/forge/models.json
 ```
 
-- CLI: `forge_models.py model <tier>` prints the tier's resolved slug on stdout and any
-  warnings on stderr, exit 0. A resolution error: message on stderr, nothing on stdout,
-  exit 1.
+- CLI: `forge_models.py model <tier>` resolves and validates only the named tier: another
+  tier's error never fails it, and only the named tier's lag warning prints. It prints
+  the slug on stdout and any warning on stderr, exit 0. A resolution error: message on
+  stderr, nothing on stdout, exit 1. The runner resolves every tier.
 
 **Catalog** — Codex's own model cache, read-only; forge never writes or refreshes it.
 
-- A JSON object with a `models` list. Each entry carries string `slug`, string
-  `visibility`, and list `supported_reasoning_levels` of objects each with string
-  `effort`. Any violation is an error naming the file and the entry index, or
-  "top level".
+- A JSON object with a `models` list. Every entry carries string `slug` and string
+  `visibility`. A candidate also carries list `supported_reasoning_levels` of objects
+  each with string `effort`; a non-candidate's other fields are not read. Any violation
+  is an error naming the file and the entry index, or "top level".
 - Candidates: entries with `visibility == "list"` whose slug matches
   `^gpt-(\d+(?:\.\d+)*)-([a-z]+)$`. Other entries are not candidates and not errors.
 - Versions compare as tuples of ints: `6.2` > `6.1` > `6`.
@@ -209,7 +210,9 @@ No error falls back to another family, model or effort.
 
 - Only for a tier whose family came from the override file.
 - Raised when that tier's resolved version is lower than the highest version among all
-  candidates.
+  candidates of every family — on purpose: an overridden tier whose family has no
+  newer release still warns while another family is ahead (e.g. an override naming
+  `luna` warns while Luna's newest is 6 and Sol's is 6.2).
 - Names the tier, the resolved slug, the override path, and the newest version.
 - Printed when the runner resolves (first run, legacy resume) and by the CLI. A resume
   that reuses `run.json`'s `models` resolves nothing and prints none. Never written to

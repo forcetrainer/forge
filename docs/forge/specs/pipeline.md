@@ -139,9 +139,9 @@ to decide. The checker is not the gate: Spec review is, and its reviewer is cold
 
 It starts as the spec reviewer starts (Spec review: Starting the reviewer), with its own
 prompt: on Claude a spawned agent at the standard tier whose prompt is the material
-file's path; on Codex the one `codex exec` command given in
-`skills/planning/codex-execution.md` under Document reviews on Codex, used as written
-except for its prompt — the checker prompt given beside it there names the material file
+file's path; on Codex the two steps given in
+`skills/planning/codex-execution.md` under Document reviews on Codex, resolver step
+included, used as written except for the `codex exec` prompt — the checker prompt given beside it there names the material file
 and asks for the unmet conditions — with the reply taken from the last message. The
 checker adds no second command and no further place that names the Codex model.
 **If the checker cannot be started, the session stops and tells the user.** It never
@@ -241,13 +241,14 @@ resumed reviewer sets its own scope, and a scope is set by the script. Only the 
 verdict-validation retry resumes.
 
 **Starting the reviewer.** On Claude the session spawns an agent. On Codex the session
-runs the one `codex exec` command given in `skills/planning/codex-execution.md`, under
-Document reviews on Codex: standard tier, read-only, standard input closed, verdict taken
-from the last message. `forge-run.py` is not involved, so that command is the only place a session learns the
-Codex model. It runs `forge_models.py model standard` first and passes the printed slug as
-`-m <model>`, with the effort as a literal a test keeps equal to `TIER_MAP["standard"]`'s
-effort; a non-zero exit from that script is a cold reviewer that cannot be started
-(`codex-runner` spec: Tier mapping). On Codex a retry or re-review is a
+follows the two steps given in `skills/planning/codex-execution.md`, under Document
+reviews on Codex. First it runs `forge_models.py model standard`; a non-zero exit is a
+cold reviewer that cannot be started, and `codex exec` never runs. Then it runs the one
+`codex exec` command, passing the printed slug as `-m <model>`: standard tier, read-only,
+standard input closed, verdict taken from the last message, the effort a literal a test
+keeps equal to `TIER_MAP["standard"]`'s effort (`codex-runner` spec: Tier mapping).
+`forge-run.py` is not involved, so that section is the only place a session learns the
+Codex model. On Codex a retry or re-review is a
 fresh dispatch, since the session holds no handle to resume. This applies to Plan review
 too. **If a cold reviewer cannot be started, the session stops and tells the user. It
 never substitutes a self-review, and never retries with a different model.**
