@@ -15,7 +15,7 @@
 - docs/forge/specs/pipeline.md
 
 ### Task 1: Model resolution unit and CLI
-- [ ] Done
+- [x] Done — passed, 1 attempt
 
 **Files:**
 - Create: `scripts/forge_models.py`
