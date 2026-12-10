@@ -146,11 +146,13 @@ forge-run.py --status --run-dir DIR
 - `TIER_MAP` is defined once, in `forge_common`. Its mirrors are the planning skill's
   routing table and the `execution` spec's routing table (Codex column:
   `<family> · <effort>`); a test fails when either differs.
-- The document-review command in `codex-execution.md` carries the model as exactly
-  `-m "$(python3 "$CLAUDE_PLUGIN_ROOT/scripts/forge_models.py" model standard)"` and the
-  effort as the literal `model_reasoning_effort=<effort>`. A test asserts that `-m`
-  string, that the effort equals `TIER_MAP["standard"]`, and that the section names no
-  `gpt-` slug.
+- Document reviews on Codex (`codex-execution.md`) are two steps. The session first runs
+  `python3 "$CLAUDE_PLUGIN_ROOT/scripts/forge_models.py" model standard`; a non-zero exit
+  means the cold reviewer cannot be started — the session stops and relays the script's
+  stderr, and `codex exec` never runs. On exit 0 the session passes the printed slug as
+  `-m <model>` with the effort as the literal `model_reasoning_effort=<effort>`. A test
+  asserts the resolver command, the stop rule, `-m <model>`, that the effort equals
+  `TIER_MAP["standard"]`'s effort, and that the section names no `gpt-` slug.
 
 ## Model resolution
 
@@ -199,7 +201,7 @@ contract-error write applies (`status: contract-error`, prior fields preserved).
 | override malformed | override path; offending key |
 | family has no candidate | tier, family, catalog path; override path when the family came from it |
 | tier effort not in the resolved model's `supported_reasoning_levels` | tier, model, effort |
-| per-task effort override or escalation bump not in the resolved model's `supported_reasoning_levels`, checked at dispatch | task number, model, effort |
+| per-task effort override or escalation bump not in the model's recorded `supported_efforts` (`run.json` `models`), checked at dispatch | task number, model, effort |
 
 No error falls back to another family, model or effort.
 
@@ -350,13 +352,14 @@ setup.
   model + effort requested, brief path + SHA-256, worker exit code, acceptance results
   (command, stated outcome, exit code, output tail, passed), review verdict, attempt number, status
   (`passed` | `rework` | `escalated`), outstanding findings.
-- `run.json` carries `models`: `{tier: {"model": <slug>, "effort": <effort>}}` for every
-  tier in `TIER_MAP`, written with the first `status: running` write and preserved by
-  every later write. `write_run_json` takes it as it takes `base_commit`; every caller
-  passes it, and `main`'s contract-error handler reads it back from the existing
-  `run.json`, so a contract error never drops it.
   It also carries the review's `widenings` block (`execution` spec: Receipts and run
   state); `run.json` aggregates accepted widenings under `widenings`.
+- `run.json` carries `models`: `{tier: {"model": <slug>, "effort": <effort>,
+  "supported_efforts": [<effort>, ...]}}` for every tier in `TIER_MAP`, the last copied
+  from the catalog entry's `supported_reasoning_levels`. Written with the first
+  `status: running` write and preserved by every later write. `write_run_json` takes it
+  as it takes `base_commit`; every caller passes it, and `main`'s contract-error handler
+  reads it back from the existing `run.json`, so a contract error never drops it.
 - `run.json` is the run summary and the monitor's contract:
 
 ```
@@ -443,7 +446,8 @@ setup.
   from the halt record raises naming it — never silently ignored. The runner applies
   no fix of its own under any value.
 - A resumed run reuses `run.json`'s `models` and reads neither the catalog nor the
-  override file: one run, one set of models. A run dir without `models` (written before
+  override file: one run, one set of models. Effort overrides and escalation bumps on a
+  resume are checked against the recorded `supported_efforts`. A run dir without `models` (written before
   the field existed) resolves at that invocation and records the result.
 - Resuming a run whose recorded `freeze_commit` no longer exists (a rebase or reset
   between invocations) raises naming the missing sha. Frozen work is never silently
