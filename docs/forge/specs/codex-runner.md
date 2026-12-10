@@ -776,8 +776,9 @@ staleness is never an exit condition.
 ## Risks / constraints
 
 - `codex exec`'s flag surface churns (effort values, output flags). Verified live
-  against a real Codex install rather than assumed; the tier table is the single update
-  point when model ids move.
+  against a real Codex install rather than assumed. The tier table is the single update
+  point for family and effort choices; model ids come from Codex's catalog at run start,
+  so what still churns is the catalog's format and the effort values `codex exec` accepts.
 - Reviewer JSON discipline: models wrap JSON in prose. The extraction rule — the last
   fenced or parseable JSON object in the message — is specified in the reviewer
   contract and still fails loud when absent.
