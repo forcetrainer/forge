@@ -55,26 +55,29 @@ and overridable before anything runs.
 
 ### Routing — model and effort per tier
 
-The first pass runs at each provider's **recommended default**, with one deliberate
-exception, Codex complex (below). The stronger settings
+Claude's first pass runs at Anthropic's recommended default. Codex efforts are chosen
+per tier (below) and depart from Codex's catalog defaults on purpose. The stronger settings
 are not deleted; they are what a human may bump a single task to at the escalation
 gate after rework is exhausted. Nothing escalates model or effort automatically.
 
-| Tier | Claude agent · profile | Codex model · effort |
+| Tier | Claude agent · profile | Codex family · effort |
 |---|---|---|
-| trivial | `forge:forge-light` · haiku | gpt-6-luna · low |
-| standard | `forge:forge-standard` · sonnet · medium | gpt-6.1-sol · medium |
-| complex | `forge:forge-deep` · opus · high | gpt-6.1-sol · high |
+| trivial | `forge:forge-light` · haiku | luna · high |
+| standard | `forge:forge-standard` · sonnet · medium | sol · medium |
+| complex | `forge:forge-deep` · opus · high | sol · high |
 
-Codex routes three tiers onto two models. GPT-6 has no mid-tier model, and Sol is
-priced where the old mid-tier was, so standard and complex share Sol and differ by
-effort alone. Complex at sol·high departs from the provider's default of medium on
-purpose: with the model shared, effort is the only thing that gives a complex task
-more than a standard one. The tiers themselves stay three on both harnesses — the
-`Tier:` field, its evidence contract and the Claude routing are unchanged. Routing is
-absolute: the session's own model and effort settings never apply to a dispatched
-worker. The Codex half of the table lives in `forge_common.TIER_MAP`, the single
-update point on model churn (`codex-runner` spec).
+Codex routes three tiers onto model families: trivial Luna·high, standard Sol·medium,
+complex Sol·high. Standard and complex share Sol and differ by effort. Luna runs at high
+because a trivial task gets no reviewer and high is OpenAI's stated starting point for
+Luna; Sol runs at medium, above its catalog default, because a planned task needs
+planning. The runner resolves each family to its newest model in Codex's model catalog at
+run start, so a new release in a family needs no forge change; a user may change a
+tier's family, never its effort, in a user-level override file (`codex-runner` spec:
+Model resolution). The tiers stay three on both harnesses — the `Tier:` field, its
+evidence contract and the Claude routing are unchanged. Routing is absolute: the
+session's own model and effort settings never apply to a dispatched worker. The Codex
+column mirrors `forge_common.TIER_MAP`, the single update point (`codex-runner` spec:
+Tier mapping).
 
 ### Enforcement
 

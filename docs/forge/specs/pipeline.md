@@ -243,9 +243,9 @@ verdict-validation retry resumes.
 **Starting the reviewer.** On Claude the session spawns an agent. On Codex the session
 runs the one `codex exec` command given in `skills/planning/codex-execution.md`, under
 Document reviews on Codex: standard tier, read-only, standard input closed, verdict taken
-from the last message. `forge-run.py` is not involved, so that command and the Codex
-column of the planning skill's routing table are the only places a session learns the
-Codex model; a test keeps both equal to `TIER_MAP`. On Codex a retry or re-review is a
+from the last message. `forge-run.py` is not involved, so that command is the only place a session learns the
+Codex model: it takes the model from `forge_models.py model standard` and the effort as a
+literal; a test keeps the effort equal to `TIER_MAP["standard"]`. On Codex a retry or re-review is a
 fresh dispatch, since the session holds no handle to resume. This applies to Plan review
 too. **If a cold reviewer cannot be started, the session stops and tells the user. It
 never substitutes a self-review, and never retries with a different model.**
