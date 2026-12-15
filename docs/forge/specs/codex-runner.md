@@ -122,27 +122,102 @@ forge-run.py --status --run-dir DIR
 
 ## Tier mapping
 
-| Tier | model | model_reasoning_effort |
+| Tier | family | model_reasoning_effort |
 |---|---|---|
-| trivial | gpt-6-luna | low |
-| standard | gpt-6.1-sol | medium |
-| complex | gpt-6.1-sol | high |
+| trivial | luna | high |
+| standard | sol | medium |
+| complex | sol | high |
 
-- Passed per process as `codex exec -m <model> -c model_reasoning_effort=<effort>` —
-  pinned, never inherited.
+- The table names model **families**, not models. `forge_common.TIER_MAP` holds it as
+  `{tier: (family, effort)}`. A family is the `<family>` part of a catalog slug
+  `gpt-<version>-<family>`.
+- At run start each tier's family resolves to one model (Model resolution). Every
+  dispatch — worker, reviewer, final review, final-review fix, doc sync — passes the
+  resolved model as `codex exec -m <model> -c model_reasoning_effort=<effort>` — pinned,
+  never inherited. No dispatcher reads a family.
 - Reviewer routing reads the same table at the task's own tier: fresh context, no
   strength premium. One table, so two tier tables cannot drift on a model-churn edit.
 - `ultra` is prohibited at every tier: it spawns subagents inside the worker, breaking
   brief isolation and reintroducing child-thread accumulation.
 - `max` is never a default; a human may bump a single escalated task to `max` at the
-  escalation gate.
+  escalation gate. A per-task effort override replaces the effort only, never the model.
 - The whole-plan final review is one `codex exec` call routed at the plan's **highest**
   task tier.
-- The table is defined in one place, `forge_common.TIER_MAP`, which is all the runner
-  reads. It has one mirror, in the planning skill (the routing table's Codex column and
-  the document-review command in `codex-execution.md`), for the reviewers a session
-  starts without the runner. A test fails when the mirror differs, so a model change is
-  two edits, and forgetting the second is caught.
+- `TIER_MAP` is defined once, in `forge_common`. Its mirrors are the planning skill's
+  routing table and the `execution` spec's routing table (Codex column:
+  `<family> · <effort>`); a test fails when either differs.
+- Document reviews on Codex (`codex-execution.md`) are two steps. The session first runs
+  `python3 "$CLAUDE_PLUGIN_ROOT/scripts/forge_models.py" model standard`; a non-zero exit
+  means the cold reviewer cannot be started — the session stops and relays the script's
+  stderr, and `codex exec` never runs. On exit 0 the session passes the printed slug as
+  `-m <model>` with the effort as the literal `model_reasoning_effort=<effort>`. A test
+  asserts the resolver command, the stop rule, `-m <model>`, that the effort equals
+  `TIER_MAP["standard"]`'s effort, and that the section names no `gpt-` slug.
+
+## Model resolution
+
+Unit: `scripts/forge_models.py`, stdlib only.
+
+```
+resolve(tier_map, catalog_path, override_path) -> Resolution
+Resolution.models: {tier: (model_slug, effort)}
+Resolution.warnings: [str]
+catalog_path() -> str     # $CODEX_HOME/models_cache.json, else ~/.codex/models_cache.json
+override_path() -> str    # $XDG_CONFIG_HOME/forge/models.json, else ~/.config/forge/models.json
+```
+
+- CLI: `forge_models.py model <tier>` resolves and validates only the named tier: another
+  tier's error never fails it, and only the named tier's lag warning prints. It prints
+  the slug on stdout and any warning on stderr, exit 0. A resolution error: message on
+  stderr, nothing on stdout, exit 1. The runner resolves every tier.
+
+**Catalog** — Codex's own model cache, read-only; forge never writes or refreshes it.
+
+- A JSON object with a `models` list. Every entry carries string `slug` and string
+  `visibility`. A candidate also carries list `supported_reasoning_levels` of objects
+  each with string `effort`; a non-candidate's other fields are not read. Any violation
+  is an error naming the file and the entry index, or "top level".
+- Candidates: entries with `visibility == "list"` whose slug matches
+  `^gpt-(\d+(?:\.\d+)*)-([a-z]+)$`. Other entries are not candidates and not errors.
+- Versions compare as tuples of ints: `6.2` > `6.1` > `6`.
+- A tier resolves to the highest-version candidate of its family.
+
+**Override** — optional, user-level, families only.
+
+- Absent file: the shipped `TIER_MAP` families.
+- A present file is a JSON object whose keys are a subset of `trivial`, `standard`,
+  `complex`, each value a string matching `^[a-z]+$`. Unlisted tiers keep the shipped
+  family. Effort is not overridable.
+- Unparseable JSON, an unknown key, or a non-conforming value is an error naming the file
+  and the key.
+
+**Errors** — each a contract error, exit 1. On a first run resolution precedes the run
+dir, so no `run.json` is written. On a legacy resume (Resume) the run dir exists, so the
+contract-error write applies (`status: contract-error`, prior fields preserved).
+
+| Situation | Message names |
+|---|---|
+| catalog missing | catalog path; "run codex once to create it" |
+| catalog unreadable or malformed | catalog path; entry index or "top level" |
+| override malformed | override path; offending key |
+| family has no candidate | tier, family, catalog path; override path when the family came from it |
+| tier effort not in the resolved model's `supported_reasoning_levels` | tier, model, effort |
+| per-task effort override or escalation bump not in the model's recorded `supported_efforts` (`run.json` `models`), checked at dispatch | task number, model, effort |
+
+No error falls back to another family, model or effort.
+
+**Lag warning** — non-blocking, one stderr line per tier.
+
+- Only for a tier whose family came from the override file.
+- Raised when that tier's resolved version is lower than the highest version among all
+  candidates of every family — on purpose: an overridden tier whose family has no
+  newer release still warns while another family is ahead (e.g. an override naming
+  `luna` warns while Luna's newest is 6 and Sol's is 6.2).
+- Names the tier, the resolved slug, the override path, and the newest version.
+- Printed when the runner resolves (first run, legacy resume) and by the CLI. A resume
+  that reuses `run.json`'s `models` resolves nothing and prints none. Never written to
+  `run.json`, never a halt.
+- How the resolved map reaches each dispatcher: not constrained.
 
 ## Task loop (per task)
 
@@ -282,6 +357,12 @@ setup.
   (`passed` | `rework` | `escalated`), outstanding findings.
   It also carries the review's `widenings` block (`execution` spec: Receipts and run
   state); `run.json` aggregates accepted widenings under `widenings`.
+- `run.json` carries `models`: `{tier: {"model": <slug>, "effort": <effort>,
+  "supported_efforts": [<effort>, ...]}}` for every tier in `TIER_MAP`, the last copied
+  from the catalog entry's `supported_reasoning_levels`. Written with the first
+  `status: running` write and preserved by every later write. `write_run_json` takes it
+  as it takes `base_commit`; every caller passes it, and `main`'s contract-error handler
+  reads it back from the existing `run.json`, so a contract error never drops it.
 - `run.json` is the run summary and the monitor's contract:
 
 ```
@@ -367,6 +448,10 @@ setup.
   id, or `repair`/`defer` syntax carrying evidence, is a contract error. An id absent
   from the halt record raises naming it — never silently ignored. The runner applies
   no fix of its own under any value.
+- A resumed run reuses `run.json`'s `models` and reads neither the catalog nor the
+  override file: one run, one set of models. Effort overrides and escalation bumps on a
+  resume are checked against the recorded `supported_efforts`. A run dir without `models` (written before
+  the field existed) resolves at that invocation and records the result.
 - Resuming a run whose recorded `freeze_commit` no longer exists (a rebase or reset
   between invocations) raises naming the missing sha. Frozen work is never silently
   discarded.
@@ -434,12 +519,12 @@ One log per task, `run_dir/task-<N>-live.log`; final review, `run_dir/final-revi
 Appended across phases with a header rule per phase:
 
 ```
-── worker · codex exec · gpt-6.1-sol · medium ──
+── worker · codex exec · gpt-6.2-sol · medium ──
 <streamed worker output, verbatim>
 ── acceptance ──
 $ pytest -q
 <streamed acceptance output>
-── review · codex exec · gpt-6.1-sol · medium ──
+── review · codex exec · gpt-6.2-sol · medium ──
 <streamed reviewer output>
 ```
 
@@ -521,7 +606,7 @@ Layout — two panels plus a terminal-state banner:
   ○  5  Monitor: task ledger        standard  queued
   …
 └──────────────────────────────────────────────────────────┘
-┌ ▸ task 4 · worker · codex exec · gpt-6.1-sol · high ─ live ─┐
+┌ ▸ task 4 · worker · codex exec · gpt-6.2-sol · high ─ live ─┐
   <in-flight task's stream, tailing>
 └──────────────────────────────────────────────────────────────┘
 ```
@@ -691,8 +776,9 @@ staleness is never an exit condition.
 ## Risks / constraints
 
 - `codex exec`'s flag surface churns (effort values, output flags). Verified live
-  against a real Codex install rather than assumed; the tier table is the single update
-  point when model ids move.
+  against a real Codex install rather than assumed. The tier table is the single update
+  point for family and effort choices; model ids come from Codex's catalog at run start,
+  so what still churns is the catalog's format and the effort values `codex exec` accepts.
 - Reviewer JSON discipline: models wrap JSON in prose. The extraction rule — the last
   fenced or parseable JSON object in the message — is specified in the reviewer
   contract and still fails loud when absent.

@@ -64,6 +64,7 @@ import forge_common
 import forge_dispose
 import forge_git
 import forge_lint
+import forge_models
 import forge_plan
 import forge_receipts
 import forge_status
@@ -134,6 +135,7 @@ from forge_receipts import (  # noqa: F401
     _read_deferrals,
     _read_halt,
     _read_latest_receipt,
+    _read_models,
     _read_run_tasks,
     _read_seeded_findings,
     _read_specs,
@@ -219,9 +221,41 @@ def _render_event_line(event):
     return None
 
 
+def _pinned(tier, models):
+    """``(model, effort, supported_efforts)`` for ``tier`` from the run's
+    resolved ``models`` map (``run.json``'s shape). The runner resolves once at
+    run start and threads the map to every dispatcher; a dispatcher never
+    resolves a family itself, so a missing map or tier is an error."""
+    if not models or tier not in models:
+        raise RuntimeError(
+            "no resolved model for tier '{}': dispatchers take the run's "
+            "resolved models and never resolve a family".format(tier))
+    m = models[tier]
+    return m["model"], m["effort"], m["supported_efforts"]
+
+
+def _models_from_resolution(res):
+    """A ``forge_models.Resolution`` as ``run.json``'s ``models`` map."""
+    return {
+        tier: {"model": model, "effort": effort,
+               "supported_efforts": list(res.supported_efforts[tier])}
+        for tier, (model, effort) in res.models.items()
+    }
+
+
+def _check_effort_override(task_number, model, effort, supported):
+    """An effort override or escalation bump outside the model's recorded
+    ``supported_efforts`` is a contract error naming task, model and effort —
+    never a silent fallback to another effort."""
+    if effort not in supported:
+        raise RuntimeError(
+            "task {}: model {} does not support effort '{}' (supported: {})"
+            .format(task_number, model, effort, ", ".join(supported)))
+
+
 def dispatch_worker(task, brief_path, codex_bin, run_dir, threads=None,
                      effort_override=None, timeout=DEFAULT_TIMEOUT,
-                     resume_thread=None):
+                     resume_thread=None, models=None):
     """One ``codex exec`` worker process, tier-pinned model/effort (``effort_
     override`` replaces only the effort, never the model, for a per-task
     ``--effort N=LEVEL`` bump). Cold (``resume_thread=None``): prompt = contract
@@ -243,9 +277,10 @@ def dispatch_worker(task, brief_path, codex_bin, run_dir, threads=None,
     captured id is simply not persisted anywhere the caller can see."""
     if threads is None:
         threads = {}
-    model, effort = TIER_MAP[task.tier]
+    model, effort, supported = _pinned(task.tier, models)
     if effort_override is not None:
         effort = effort_override
+        _check_effort_override(task.number, model, effort, supported)
     with open(brief_path, "r", encoding="utf-8") as f:
         brief = f.read()
     last_msg_path = os.path.join(run_dir, "task-{}-worker-last.txt".format(task.number))
@@ -443,7 +478,8 @@ def _dispatch_review_call(model, effort, preamble, packet_path, codex_bin, last_
 
 
 def dispatch_reviewer(task, packet_path, codex_bin, run_dir, threads=None,
-                       timeout=DEFAULT_TIMEOUT, resume_thread=None, cwd=None):
+                       timeout=DEFAULT_TIMEOUT, resume_thread=None, cwd=None,
+                       models=None):
     """Per-task reviewer via ``codex exec`` — fresh context at the *same tier as
     the task it reviews* (routed by TIER_MAP[task.tier]; reviewer strength never
     escalates past the task's own tier). Preamble = the tier agent's review
@@ -457,7 +493,7 @@ def dispatch_reviewer(task, packet_path, codex_bin, run_dir, threads=None,
     dispatch (default: the process cwd)."""
     if threads is None:
         threads = {}
-    model, effort = TIER_MAP[task.tier]
+    model, effort, _ = _pinned(task.tier, models)
     preamble = contract_preamble(task.tier)
     last_msg_path = os.path.join(run_dir, "task-{}-review-last.txt".format(task.number))
     live_path = os.path.join(run_dir, "task-{}-live.log".format(task.number))
@@ -473,7 +509,8 @@ def dispatch_reviewer(task, packet_path, codex_bin, run_dir, threads=None,
 
 
 def dispatch_final_review(packet_path, codex_bin, run_dir, tier, threads=None,
-                          timeout=DEFAULT_TIMEOUT, resume_thread=None, cwd=None):
+                          timeout=DEFAULT_TIMEOUT, resume_thread=None, cwd=None,
+                          models=None):
     """Whole-plan final review: one ``codex exec`` call at ``tier`` (TIER_MAP[tier]
     — the plan's highest task tier, not a pinned ceiling) with that tier's
     contract preamble against the whole-plan diff + spec. Returns the parsed
@@ -487,7 +524,7 @@ def dispatch_final_review(packet_path, codex_bin, run_dir, tier, threads=None,
     around the dispatch (default: the process cwd)."""
     if threads is None:
         threads = {}
-    model, effort = TIER_MAP[tier]
+    model, effort, _ = _pinned(tier, models)
     preamble = contract_preamble(tier)
     last_msg_path = os.path.join(run_dir, "final-review-last.txt")
     live_path = os.path.join(run_dir, "final-review-live.log")
@@ -1275,7 +1312,7 @@ def _check_halt_identities(halt_record, run_dir):
 def execute_task(task, plan_path, spec_path, run_dir, codex_bin, cwd, threads,
                   effort_override=None, timeout=DEFAULT_TIMEOUT, autofix_mode="auto",
                   run_base=None, seeded_findings=None, approved_ids=frozenset(),
-                  resume=None, halt_out=None, checkpoint=None):
+                  resume=None, halt_out=None, checkpoint=None, models=None):
     """Run one task through the convergence rework loop: worker -> acceptance ->
     (standard/complex) reviewer -> classify -> convergence_decision, backed by a
     per-task ConvergenceState. Each attempt yields ``pass`` (done), ``rework``
@@ -1334,7 +1371,7 @@ def execute_task(task, plan_path, spec_path, run_dir, codex_bin, cwd, threads,
     review base, the origin of every widening comparison, and the ``HEAD`` every
     worker turn must leave untouched (``worker-committed``). It is held across
     every rework lap and never re-read."""
-    model, effort = TIER_MAP[task.tier]
+    model, effort, _ = _pinned(task.tier, models)
     if effort_override is not None:
         effort = effort_override
     # The stage checkpoint: HEAD (sha and branch) recorded once, before the
@@ -1403,7 +1440,7 @@ def execute_task(task, plan_path, spec_path, run_dir, codex_bin, cwd, threads,
             worker = dispatch_worker(
                 task, resume_prompt_path, codex_bin, run_dir, threads,
                 effort_override=effort_override, timeout=timeout,
-                resume_thread=worker_resume_thread,
+                resume_thread=worker_resume_thread, models=models,
             )
             if worker.timed_out or worker.exit_code != 0:
                 worker_resume_fallback = True
@@ -1411,11 +1448,12 @@ def execute_task(task, plan_path, spec_path, run_dir, codex_bin, cwd, threads,
                 worker = dispatch_worker(
                     task, brief_path, codex_bin, run_dir, threads,
                     effort_override=effort_override, timeout=timeout,
+                    models=models,
                 )
         else:
             worker = dispatch_worker(
                 task, brief_path, codex_bin, run_dir, threads,
-                effort_override=effort_override, timeout=timeout,
+                effort_override=effort_override, timeout=timeout, models=models,
             )
         # After every worker turn, before detection: HEAD must still be the
         # stage's checkpoint on the branch it was recorded on, else the task
@@ -1594,7 +1632,7 @@ def execute_task(task, plan_path, spec_path, run_dir, codex_bin, cwd, threads,
                     try:
                         return dispatch_reviewer(
                             task, p, codex_bin, run_dir, threads, timeout=timeout,
-                            resume_thread=resume_thread, cwd=cwd,
+                            resume_thread=resume_thread, cwd=cwd, models=models,
                         )
                     except RuntimeError:
                         reviewer_resume_fallback = True
@@ -1604,7 +1642,7 @@ def execute_task(task, plan_path, spec_path, run_dir, codex_bin, cwd, threads,
                     reviewer_resume_fallback = True
                 return dispatch_reviewer(
                     task, fallback_path or p, codex_bin, run_dir, threads,
-                    timeout=timeout, cwd=cwd,
+                    timeout=timeout, cwd=cwd, models=models,
                 )
 
             # A reviewer that changed the repository is a `reviewer-wrote` halt
@@ -1874,7 +1912,8 @@ def _final_review_fix_resume_prompt(findings, run_dir, attempt):
 
 
 def dispatch_final_review_fix(brief_path, codex_bin, run_dir, tier, attempt, threads=None,
-                              timeout=DEFAULT_TIMEOUT, resume_thread=None):
+                              timeout=DEFAULT_TIMEOUT, resume_thread=None,
+                              models=None):
     """Final-review fix dispatch: one ``codex exec`` call scoped to the
     outstanding ``fix`` findings — the final-review "worker" (Final review
     spec), never a full task brief re-dispatch. Same call shape as
@@ -1895,7 +1934,7 @@ def dispatch_final_review_fix(brief_path, codex_bin, run_dir, tier, attempt, thr
     persisted anywhere the caller can see."""
     if threads is None:
         threads = {}
-    model, effort = TIER_MAP[tier]
+    model, effort, _ = _pinned(tier, models)
     with open(brief_path, "r", encoding="utf-8") as f:
         brief = f.read()
     last_msg_path = os.path.join(
@@ -2210,7 +2249,7 @@ def run_final_review_loop(spec_paths, run_base, run_dir, codex_bin, cwd, tier,
                           plan_path=None, seeded_findings=None,
                           named_sections=None, halt_out=None,
                           approved_ids=frozenset(), unverified=None,
-                          checkpoint=None):
+                          checkpoint=None, models=None):
     """Whole-plan final review through the same convergence loop as
     ``execute_task`` (Final review spec: "now runs the same loop"). Diff base is
     always ``run_base`` (run-start HEAD) across every attempt — a fix dispatch's
@@ -2363,6 +2402,7 @@ def run_final_review_loop(spec_paths, run_base, run_dir, codex_bin, cwd, tier,
                 worker = dispatch_final_review_fix(
                     resume_prompt_path, codex_bin, run_dir, tier, attempt, threads,
                     timeout=timeout, resume_thread=fixer_resume_thread,
+                    models=models,
                 )
                 if worker.timed_out or worker.exit_code != 0:
                     fixer_resume_fallback = True
@@ -2372,7 +2412,7 @@ def run_final_review_loop(spec_paths, run_base, run_dir, codex_bin, cwd, tier,
                     )
                     worker = dispatch_final_review_fix(
                         brief_path, codex_bin, run_dir, tier, attempt, threads,
-                        timeout=timeout,
+                        timeout=timeout, models=models,
                     )
             else:
                 brief_path = _final_review_fix_brief(
@@ -2380,7 +2420,7 @@ def run_final_review_loop(spec_paths, run_base, run_dir, codex_bin, cwd, tier,
                 )
                 worker = dispatch_final_review_fix(
                     brief_path, codex_bin, run_dir, tier, attempt, threads,
-                    timeout=timeout,
+                    timeout=timeout, models=models,
                 )
             applied_fix = True
             # After the fixer turn, before detection: HEAD must still be the
@@ -2496,7 +2536,7 @@ def run_final_review_loop(spec_paths, run_base, run_dir, codex_bin, cwd, tier,
                     try:
                         return dispatch_final_review(
                             p, codex_bin, run_dir, tier, threads, timeout=timeout,
-                            resume_thread=resume_thread, cwd=cwd,
+                            resume_thread=resume_thread, cwd=cwd, models=models,
                         )
                     except RuntimeError:
                         reviewer_resume_fallback = True
@@ -2506,7 +2546,7 @@ def run_final_review_loop(spec_paths, run_base, run_dir, codex_bin, cwd, tier,
                     reviewer_resume_fallback = True
                 return dispatch_final_review(
                     fallback_path or p, codex_bin, run_dir, tier, threads,
-                    timeout=timeout, cwd=cwd,
+                    timeout=timeout, cwd=cwd, models=models,
                 )
 
             try:
@@ -2746,7 +2786,7 @@ def _git_commit_doc_sync(cwd):
 
 
 def dispatch_doc_sync(spec_paths, run_base, diff, run_dir, tier, codex_bin, cwd,
-                      timeout=DEFAULT_TIMEOUT, named_sections=None):
+                      timeout=DEFAULT_TIMEOUT, named_sections=None, models=None):
     """Terminal doc-sync stage (Terminal doc-sync stage spec): one ``codex exec``
     dispatch that reconciles EXISTING documentation to the shipped whole-plan
     ``diff`` — stale references and changed signatures/behavior —
@@ -2766,7 +2806,7 @@ def dispatch_doc_sync(spec_paths, run_base, diff, run_dir, tier, codex_bin, cwd,
     stage has no role in ``run.json``'s ``threads`` map (Interface: worker |
     reviewer | final-reviewer | final-fixer only) — it is terminal and never
     resumed, so its captured thread id is discarded rather than persisted."""
-    model, effort = TIER_MAP[tier]
+    model, effort, _ = _pinned(tier, models)
     preamble = contract_preamble(tier)
     brief_path = _doc_sync_brief(spec_paths, diff, run_dir, named_sections)
     with open(brief_path, "r", encoding="utf-8") as f:
@@ -3010,6 +3050,27 @@ def run_plan(plan_path, spec_path, run_dir, codex_bin, cwd, effort_overrides=Non
                 ", ".join(str(t.number) for t in tasks),
             )
         )
+    # Model resolution (codex-runner: Model resolution): one run, one set of
+    # models. A resumed run reuses run.json's `models` and reads neither the
+    # catalog nor the override file; a first run or a run dir written before
+    # the field existed resolves here — a first run before the run dir exists,
+    # so a resolution error leaves no run.json, and a legacy resume's error
+    # reaches main's contract-error write.
+    models = _read_models(run_dir)
+    if models is None:
+        try:
+            resolution = forge_models.resolve(
+                TIER_MAP, forge_models.catalog_path(), forge_models.override_path())
+        except forge_models.ResolutionError as e:
+            raise RuntimeError(str(e))
+        models = _models_from_resolution(resolution)
+        for warning in resolution.warnings:
+            print(warning, file=sys.stderr, flush=True)
+        tier_of = {t.number: t.tier for t in tasks}
+        for number, effort in sorted(effort_overrides.items()):
+            pinned = models[tier_of[number]]
+            _check_effort_override(
+                number, pinned["model"], effort, pinned["supported_efforts"])
     _require_ignored_run_dir(cwd, run_dir)
     os.makedirs(run_dir, exist_ok=True)
     ensure_forge_gitignore(cwd)
@@ -3261,7 +3322,7 @@ def run_plan(plan_path, spec_path, run_dir, codex_bin, cwd, effort_overrides=Non
                    seeded_findings=seeded_findings or None, halt=halt_state,
                    deferrals=deferrals or None, approved=approved_ids or None,
                    unverified=unverified or None,
-                   widenings=widenings or None)
+                   widenings=widenings or None, models=models)
     # Drop a short launcher for the standing monitor and print a one-token command
     # (a long absolute path line-wraps in the session and is hard to run).
     write_watch_launcher(cwd, os.path.join(SCRIPTS_DIR, "forge-monitor.py"))
@@ -3303,7 +3364,7 @@ def run_plan(plan_path, spec_path, run_dir, codex_bin, cwd, effort_overrides=Non
                        seeded_findings=seeded_findings or None, halt=halt_state,
                        deferrals=deferrals or None, approved=approved_ids or None,
                        unverified=unverified or None,
-                       widenings=widenings or None)
+                       widenings=widenings or None, models=models)
         # Resume a frozen scope-decision halt on the task it names: replay the
         # paused attempt onto the fixed tree, then hand execute_task the
         # reconciliation context. `restore_freeze`'s own return value decides
@@ -3368,7 +3429,7 @@ def run_plan(plan_path, spec_path, run_dir, codex_bin, cwd, effort_overrides=Non
             autofix_mode=autofix_mode, run_base=run_base,
             seeded_findings=seeded_findings, approved_ids=approved_ids,
             resume=resume_ctx, halt_out=halt_out,
-            checkpoint=_record_checkpoint(cwd, plan_path),
+            checkpoint=_record_checkpoint(cwd, plan_path), models=models,
         )
         stage_deferrals(deferrals, outcome.deferrals,
                         task_number=task.number, carried=carried_deferrals)
@@ -3403,7 +3464,7 @@ def run_plan(plan_path, spec_path, run_dir, codex_bin, cwd, effort_overrides=Non
                 seeded_findings=seeded_findings or None, halt=halt_state,
                 deferrals=deferrals or None, approved=approved_ids or None,
                 unverified=unverified or None,
-                widenings=widenings or None,
+                widenings=widenings or None, models=models,
             )
         else:
             reviewer_wrote = halt_out.get("reviewer_wrote")
@@ -3474,7 +3535,7 @@ def run_plan(plan_path, spec_path, run_dir, codex_bin, cwd, effort_overrides=Non
                         deferrals=deferrals or None,
                         approved=approved_ids or None,
                         unverified=unverified or None,
-                        widenings=widenings or None,
+                        widenings=widenings or None, models=models,
                     )
 
                 freeze_commit = _freeze_reviewer_wrote(
@@ -3526,7 +3587,7 @@ def run_plan(plan_path, spec_path, run_dir, codex_bin, cwd, effort_overrides=Non
                        seeded_findings=seeded_findings or None, halt=halt_state,
                        deferrals=deferrals or None, approved=approved_ids or None,
                        unverified=unverified or None,
-                       widenings=widenings or None)
+                       widenings=widenings or None, models=models)
 
     if not escalated and run_base is not None:
         # Final broad review: whole-plan diff + spec, one reviewer at the plan's
@@ -3550,6 +3611,7 @@ def run_plan(plan_path, spec_path, run_dir, codex_bin, cwd, effort_overrides=Non
                 halt_out=final_halt_out, approved_ids=approved_ids,
                 unverified=unverified,
                 checkpoint=_record_checkpoint(cwd, plan_path),
+                models=models,
             )
             unverified = final_outcome.unverified
             if final_outcome.status == "passed":
@@ -3581,7 +3643,7 @@ def run_plan(plan_path, spec_path, run_dir, codex_bin, cwd, effort_overrides=Non
                         deferrals=deferrals or None,
                         approved=approved_ids or None,
                         unverified=unverified or None,
-                        widenings=widenings or None,
+                        widenings=widenings or None, models=models,
                     ),
                 )
             elif _open_unverified(unverified):
@@ -3608,7 +3670,7 @@ def run_plan(plan_path, spec_path, run_dir, codex_bin, cwd, effort_overrides=Non
                     spec_paths, run_base,
                     _git_diff(cwd, run_base), run_dir,
                     final_tier, codex_bin, cwd, timeout=timeout,
-                    named_sections=named_sections,
+                    named_sections=named_sections, models=models,
                 )
                 doc_sync_record = {
                     "status": doc_sync.status,
@@ -3638,7 +3700,7 @@ def run_plan(plan_path, spec_path, run_dir, codex_bin, cwd, effort_overrides=Non
                    seeded_findings=seeded_findings or None, halt=halt_state,
                    approved=approved_ids or None,
                    unverified=unverified or None,
-                   widenings=widenings or None)
+                   widenings=widenings or None, models=models)
     return 0 if overall == "passed" else 2
 
 
@@ -3863,6 +3925,10 @@ def main(argv=None):
                     prior_widenings = _read_widenings(run_dir)
                 except RuntimeError:
                     prior_widenings = []
+                try:
+                    prior_models = _read_models(run_dir)
+                except RuntimeError:
+                    prior_models = None
                 specs = _read_specs(run_dir)
                 if specs is None:
                     try:
@@ -3881,6 +3947,7 @@ def main(argv=None):
                     halt=prior_halt, approved=prior_approved or None,
                     unverified=prior_unverified or None,
                     widenings=prior_widenings or None,
+                    models=prior_models,
                 )
             except OSError:
                 pass

@@ -224,6 +224,7 @@ class DispatchFinalReviewFixResumeArgvTests(unittest.TestCase):
         res = forge_run.dispatch_final_review_fix(
             self.brief, self.fake, self.run_dir, "standard", 2, threads,
             resume_thread="th-fixer-1",
+            models=FIXTURE_MODELS,
         )
         self.assertEqual(
             res.argv,
@@ -231,7 +232,7 @@ class DispatchFinalReviewFixResumeArgvTests(unittest.TestCase):
                 self.fake, "exec", "resume", "--json",
                 *forge_common.CODEX_ISOLATION_ARGS,
                 "--output-last-message", last_msg_path,
-                "-m", "gpt-6.1-sol",
+                "-m", "gpt-6.2-sol",
                 "-c", 'model_reasoning_effort="medium"',
                 "th-fixer-1",
                 # no trailing PROMPT: it rides stdin, unbounded by ARG_MAX
@@ -242,10 +243,12 @@ class DispatchFinalReviewFixResumeArgvTests(unittest.TestCase):
         self._set_responses([{"exit": 0, "msg": ""}])
         cold = forge_run.dispatch_final_review_fix(
             self.brief, self.fake, self.run_dir, "standard", 1, {},
+            models=FIXTURE_MODELS,
         )
         resumed = forge_run.dispatch_final_review_fix(
             self.brief, self.fake, self.run_dir, "standard", 2, {},
             resume_thread="th-x",
+            models=FIXTURE_MODELS,
         )
         self.assertNotEqual(cold.prompt, resumed.prompt)
         self.assertEqual(
@@ -362,6 +365,7 @@ class RunFinalReviewLoopContinuityTests(unittest.TestCase):
             [self.spec], run_base, self.run_dir, self.fake, self.d,
             "standard", "auto", {}, plan_path=plan,
             seeded_findings=self._seeded_h1(),
+            models=FIXTURE_MODELS,
         )
         self.assertEqual(outcome.status, "escalated")
         self.assertEqual(outcome.halt_reason, "scope-decision")
@@ -376,6 +380,7 @@ class RunFinalReviewLoopContinuityTests(unittest.TestCase):
                 [self.spec], run_base, self.run_dir, self.fake, self.d,
                 "standard", "auto", {}, plan_path=plan,
                 approved_ids=frozenset({"t1:h1"}),
+                models=FIXTURE_MODELS,
             )
         self.assertIn("t1:h1", str(cm.exception))
 
@@ -388,6 +393,7 @@ class RunFinalReviewLoopContinuityTests(unittest.TestCase):
             "standard", "auto", {}, plan_path=plan,
             approved_ids=frozenset({"t1:h1"}),
             seeded_findings=self._seeded_h1(),
+            models=FIXTURE_MODELS,
         )
         self.assertEqual(outcome.status, "passed")
 
@@ -402,6 +408,7 @@ class RunFinalReviewLoopContinuityTests(unittest.TestCase):
             "standard", "gate", {}, plan_path=plan,
             approved_ids=frozenset({"t1:h1"}),
             seeded_findings=self._seeded_h1(),
+            models=FIXTURE_MODELS,
         )
         self.assertEqual(outcome.status, "escalated")
         self.assertEqual(outcome.halt_reason, "gate")
@@ -428,6 +435,7 @@ class RunFinalReviewLoopContinuityTests(unittest.TestCase):
             [self.spec], run_base, self.run_dir, self.fake, self.d,
             "standard", "auto", {}, plan_path=plan,
             approved_ids=frozenset({"t2:f1"}), seeded_findings=seed,
+            models=FIXTURE_MODELS,
         )
         with open(os.path.join(self.run_dir, "final-review.md")) as f:
             packet = f.read()
@@ -448,6 +456,7 @@ class RunFinalReviewLoopContinuityTests(unittest.TestCase):
             [self.spec], run_base, self.run_dir, self.fake, self.d,
             "standard", "auto", {}, plan_path=plan,
             approved_ids=frozenset({"t1:h1"}),
+            models=FIXTURE_MODELS,
         )
         self.assertEqual(outcome.status, "escalated")
         self.assertEqual(outcome.halt_reason, "scope-decision")
@@ -468,6 +477,7 @@ class RunFinalReviewLoopContinuityTests(unittest.TestCase):
         outcome = forge_run.run_final_review_loop(
             [self.spec], run_base, self.run_dir, self.fake, self.d,
             "standard", "auto", threads, plan_path=plan,
+            models=FIXTURE_MODELS,
         )
         self.assertEqual(outcome.status, "passed")
         argvs = _log_argvs(self.log)
@@ -504,6 +514,7 @@ class RunFinalReviewLoopContinuityTests(unittest.TestCase):
         outcome = forge_run.run_final_review_loop(
             [self.spec], run_base, self.run_dir, self.fake, self.d,
             "standard", "auto", {}, plan_path=plan,
+            models=FIXTURE_MODELS,
         )
         self.assertEqual(outcome.status, "passed")
         with open(os.path.join(self.run_dir, "final-review.md")) as f:
@@ -532,6 +543,7 @@ class RunFinalReviewLoopContinuityTests(unittest.TestCase):
         outcome = forge_run.run_final_review_loop(
             [self.spec], run_base, self.run_dir, self.fake, self.d,
             "standard", "auto", threads, plan_path=plan,
+            models=FIXTURE_MODELS,
         )
         self.assertEqual(outcome.status, "passed")
         calls = [
@@ -568,6 +580,7 @@ class RunFinalReviewLoopContinuityTests(unittest.TestCase):
         outcome = forge_run.run_final_review_loop(
             [self.spec], run_base, self.run_dir, self.fake, self.d,
             "standard", "auto", threads, plan_path=plan,
+            models=FIXTURE_MODELS,
         )
         self.assertEqual(outcome.status, "passed")
         calls = [
@@ -603,6 +616,7 @@ class RunFinalReviewLoopContinuityTests(unittest.TestCase):
         outcome = forge_run.run_final_review_loop(
             [self.spec], run_base, self.run_dir, self.fake, self.d,
             "standard", "auto", threads, plan_path=plan,
+            models=FIXTURE_MODELS,
         )
         self.assertEqual(outcome.status, "passed")
         with open(os.path.join(self.run_dir, "final-review.md")) as f:
@@ -634,6 +648,7 @@ class RunFinalReviewLoopContinuityTests(unittest.TestCase):
         outcome = forge_run.run_final_review_loop(
             [self.spec], run_base, self.run_dir, self.fake, self.d,
             "standard", "auto", threads, plan_path=plan,
+            models=FIXTURE_MODELS,
         )
         self.assertEqual(outcome.status, "passed")
         self.assertEqual(outcome.attempts, 3)
@@ -665,6 +680,7 @@ class RunFinalReviewLoopContinuityTests(unittest.TestCase):
         outcome = forge_run.run_final_review_loop(
             [self.spec], run_base, self.run_dir, self.fake, self.d,
             "standard", "auto", threads, plan_path=plan,
+            models=FIXTURE_MODELS,
         )
         self.assertEqual(outcome.status, "passed")
         self.assertNotIn("fix: final-review", self._log_lines())
@@ -691,6 +707,7 @@ class RunFinalReviewLoopContinuityTests(unittest.TestCase):
         outcome = forge_run.run_final_review_loop(
             [self.spec], run_base, self.run_dir, self.fake, self.d,
             "standard", "auto", threads, plan_path=plan,
+            models=FIXTURE_MODELS,
         )
         self.assertEqual(outcome.status, "passed")
         with open(os.path.join(self.run_dir, "final-review.json")) as f:
@@ -734,6 +751,7 @@ class RunFinalReviewLoopContinuityTests(unittest.TestCase):
             outcome = forge_run.run_final_review_loop(
                 [self.spec], run_base, self.run_dir, self.fake, self.d,
                 "standard", "auto", threads, plan_path=plan,
+                models=FIXTURE_MODELS,
             )
         self.assertEqual(outcome.status, "passed")
         self.assertEqual(outcome.attempts, 4)
@@ -758,6 +776,7 @@ class RunFinalReviewLoopContinuityTests(unittest.TestCase):
         outcome = forge_run.run_final_review_loop(
             [self.spec], run_base, self.run_dir, self.fake, self.d,
             "standard", "auto", threads, plan_path=plan,
+            models=FIXTURE_MODELS,
         )
         self.assertEqual(outcome.status, "escalated")
         self.assertEqual(outcome.halt_reason, "scope-decision")
@@ -787,6 +806,7 @@ class RunFinalReviewLoopContinuityTests(unittest.TestCase):
         return forge_run.run_final_review_loop(
             [self.spec], run_base, self.run_dir, self.fake, self.d,
             "standard", "auto", {}, plan_path=plan,
+            models=FIXTURE_MODELS,
         )
 
     def test_final_review_retries_on_missing_repair_task_for_derived_pre_existing(self):
@@ -914,6 +934,7 @@ class FinalReviewCitableSetTests(unittest.TestCase):
         outcome = forge_run.run_final_review_loop(
             [self.spec], run_base, self.run_dir, self.fake, self.d,
             "standard", "auto", {}, plan_path=plan, seeded_findings=seeded,
+            models=FIXTURE_MODELS,
         )
         self.assertEqual(outcome.status, "passed")
 
@@ -940,6 +961,7 @@ class FinalReviewCitableSetTests(unittest.TestCase):
         outcome = forge_run.run_final_review_loop(
             [self.spec], run_base, self.run_dir, self.fake, self.d,
             "standard", "auto", {}, plan_path=plan,
+            models=FIXTURE_MODELS,
         )
         self.assertEqual(outcome.status, "passed")
 
@@ -1275,7 +1297,7 @@ class FinalWideningTests(unittest.TestCase):
             return forge_run.run_final_review_loop(
                 [self.spec], self.run_base, self.run_dir, self.fake, self.d,
                 "standard", "auto", {}, plan_path=self.plan,
-                halt_out=halt_out)
+                halt_out=halt_out, models=FIXTURE_MODELS)
 
     def _fix_finding(self):
         return _fix_findings_msg(

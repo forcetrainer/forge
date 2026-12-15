@@ -73,7 +73,7 @@ class LoopSubprocessTests(unittest.TestCase):
         self.assertEqual(receipt["status"], "passed")
         self.assertEqual(receipt["tier"], "trivial")
         self.assertEqual(receipt["model"], "gpt-6-luna")
-        self.assertEqual(receipt["effort"], "low")
+        self.assertEqual(receipt["effort"], "high")
         import hashlib
         with open(receipt["brief_path"], "rb") as f:
             actual = hashlib.sha256(f.read()).hexdigest()
@@ -389,15 +389,15 @@ class EffortOverrideCliTests(unittest.TestCase):
 
     def test_override_changes_effort_for_only_that_task(self):
         plan = self._plan(PLAN_DEPS)  # task 1 (trivial) then task 2 depends on it
-        res = self._run(plan, extra_args=["--effort", "1=max"])
+        res = self._run(plan, extra_args=["--effort", "1=medium"])
         self.assertEqual(res.returncode, 0, res.stderr)
         argvs = _log_argvs(self.log)
         t1 = _find_dispatch(argvs, "task-1-worker-last")
         t2 = _find_dispatch(argvs, "task-2-worker-last")
         self.assertIsNotNone(t1)
         self.assertIsNotNone(t2)
-        self.assertIn("model_reasoning_effort=max", t1)
-        self.assertIn("model_reasoning_effort=low", t2)  # trivial default, unaffected by the override
+        self.assertIn("model_reasoning_effort=medium", t1)
+        self.assertIn("model_reasoning_effort=high", t2)  # trivial default, unaffected by the override
 
     def test_ultra_effort_rejected_cli_exits_one_naming_cause(self):
         plan = self._plan(PLAN_PASS)
@@ -1820,6 +1820,292 @@ class WideningOutsideRepoTests(unittest.TestCase):
         with mock.patch.object(
                 forge_run.forge_dispose, "scope_widenings") as spy:
             outcome = forge_run.execute_task(
-                task, plan, spec, os.path.join(d, "run"), fake, d, {})
+                task, plan, spec, os.path.join(d, "run"), fake, d, {}, models=FIXTURE_MODELS)
         self.assertEqual(outcome.status, "passed")
         spy.assert_not_called()
+
+
+# --- model resolution at run start (codex-runner: Model resolution) ----------
+
+
+def _write_catalog(path, slugs, efforts=("low", "medium", "high", "xhigh")):
+    """A models_cache.json in ``path`` (a directory) listing ``slugs``."""
+    os.makedirs(path, exist_ok=True)
+    with open(os.path.join(path, "models_cache.json"), "w") as f:
+        json.dump({"models": [
+            {"slug": s, "visibility": "list",
+             "supported_reasoning_levels": [{"effort": e} for e in efforts]}
+            for s in slugs]}, f)
+    return path
+
+
+class ModelResolutionRunTests(unittest.TestCase):
+    """The runner resolves families once per run, pins the resolved slug in
+    every dispatch, and records it in run.json ``models``."""
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp(prefix="forge-run-models-")
+        self.addCleanup(shutil.rmtree, self.d, ignore_errors=True)
+        self.fake = write_fake_codex(self.d)
+        self.spec = os.path.join(self.d, "spec.md")
+        with open(self.spec, "w") as f:
+            f.write(MINIMAL_SPEC)
+        self.run_dir = os.path.join(self.d, "run")
+        self.log = os.path.join(self.d, "fakelog")
+        self.catalog = _write_catalog(
+            os.path.join(self.d, "codex"),
+            ["gpt-6-luna", "gpt-7.3-sol", "gpt-7.1-sol"])
+        self.env = {"CODEX_HOME": self.catalog}
+
+    def _plan(self, content, name="plan.md"):
+        p = os.path.join(self.d, name)
+        with open(p, "w") as f:
+            f.write(content)
+        return p
+
+    def _std_plan(self):
+        """PLAN_STD in a git repository (a reviewed task needs one), with the
+        harness artifacts ignored so the tree is clean at run start."""
+        plan = self._plan(PLAN_STD)
+        with open(os.path.join(self.d, "f1.txt"), "w") as f:
+            f.write("base\n")
+        with open(os.path.join(self.d, ".gitignore"), "w") as f:
+            f.write("fakelog*\nresponses.json\nrun/\n.forge/\ncodex/\nxdg/\n"
+                    "snap*\n__pycache__/\n")
+        for args in (["init", "-b", "main"], ["config", "user.email", "t@example.com"],
+                     ["config", "user.name", "Test"], ["add", "-A"],
+                     ["commit", "-m", "base"]):
+            subprocess.run(["git", *args], cwd=self.d, check=True,
+                           capture_output=True, text=True)
+        return plan
+
+    STD_RESPONSES = [
+        {"exit": 0, "msg": ""},                       # worker
+        {"exit": 0, "msg": json.dumps({"verdict": "pass", "findings": []})},
+        {"exit": 0, "msg": json.dumps({"verdict": "pass", "findings": []})},
+        {"exit": 0, "msg": json.dumps({"doc_sync": "clean"})},
+    ]
+
+    def _run(self, plan_path, extra_args=(), env=None, codex_bin=None,
+             responses=None):
+        e = os.environ.copy()
+        e["FORGE_FAKE_LOG"] = self.log
+        if responses is not None:
+            resp_path = os.path.join(self.d, "responses.json")
+            with open(resp_path, "w") as f:
+                json.dump(responses, f)
+            e["FORGE_FAKE_RESPONSES"] = resp_path
+        e.update(self.env)
+        e.update(env or {})
+        return subprocess.run(
+            [sys.executable, str(SCRIPT_PATH), plan_path,
+             "--spec", self.spec, "--run-dir", self.run_dir,
+             "--codex-bin", codex_bin or self.fake, *extra_args],
+            cwd=self.d, capture_output=True, text=True, env=e,
+        )
+
+    def _run_json(self):
+        with open(os.path.join(self.run_dir, "run.json")) as f:
+            return json.load(f)
+
+    def _override(self, mapping):
+        xdg = os.path.join(self.d, "xdg")
+        os.makedirs(os.path.join(xdg, "forge"), exist_ok=True)
+        with open(os.path.join(xdg, "forge", "models.json"), "w") as f:
+            json.dump(mapping, f)
+        self.env["XDG_CONFIG_HOME"] = xdg
+
+    def test_every_dispatch_carries_the_resolved_slug_never_a_family(self):
+        res = self._run(self._std_plan(), responses=self.STD_RESPONSES)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        argvs = _log_argvs(self.log)
+        for marker in ("task-1-worker-last", "task-1-review-last",
+                       "final-review-last", "doc-sync-last"):
+            argv = _find_dispatch(argvs, marker)
+            self.assertIsNotNone(argv, marker)
+            self.assertEqual(argv[argv.index("-m") + 1], "gpt-7.3-sol", marker)
+
+    def test_receipt_model_is_the_resolved_slug(self):
+        res = self._run(self._std_plan(), responses=self.STD_RESPONSES)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        with open(os.path.join(self.run_dir, "task-1-attempt-1.json")) as f:
+            receipt = json.load(f)
+        self.assertEqual(receipt["model"], "gpt-7.3-sol")
+        self.assertEqual(receipt["effort"], "medium")
+
+    def test_live_log_headers_name_resolved_slug_and_effort(self):
+        res = self._run(self._std_plan(), responses=self.STD_RESPONSES)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        with open(os.path.join(self.run_dir, "task-1-live.log")) as f:
+            log = f.read()
+        self.assertIn("── worker · codex exec · gpt-7.3-sol · medium ──", log)
+        self.assertIn("── review · codex exec · gpt-7.3-sol · medium ──", log)
+
+    def test_models_recorded_for_every_tier(self):
+        res = self._run(self._plan(PLAN_PASS))
+        self.assertEqual(res.returncode, 0, res.stderr)
+        models = self._run_json()["models"]
+        self.assertEqual(set(models), set(forge_common.TIER_MAP))
+        self.assertEqual(models["trivial"], {
+            "model": "gpt-6-luna", "effort": "high",
+            "supported_efforts": ["low", "medium", "high", "xhigh"]})
+        self.assertEqual(models["standard"]["model"], "gpt-7.3-sol")
+        self.assertEqual(models["complex"]["effort"], "high")
+
+    def test_first_running_write_carries_models(self):
+        snap = os.path.join(self.d, "snap.json")
+        wrapper = os.path.join(self.d, "snap_codex.py")
+        with open(wrapper, "w") as f:
+            f.write(
+                "#!/usr/bin/env python3\n"
+                "import os, shutil, sys\n"
+                "if not os.path.exists({snap!r}):\n"
+                "    shutil.copy({rj!r}, {snap!r})\n"
+                "os.execv({fake!r}, [{fake!r}] + sys.argv[1:])\n".format(
+                    snap=snap, rj=os.path.join(self.run_dir, "run.json"),
+                    fake=self.fake))
+        os.chmod(wrapper, 0o755)
+        res = self._run(self._plan(PLAN_PASS), codex_bin=wrapper)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        with open(snap) as f:
+            first = json.load(f)
+        self.assertEqual(first["status"], "running")
+        self.assertEqual(set(first["models"]), set(forge_common.TIER_MAP))
+
+    def test_contract_error_write_keeps_models(self):
+        res = self._run(self._plan(PLAN_PASS))
+        self.assertEqual(res.returncode, 0, res.stderr)
+        before = self._run_json()["models"]
+        res = self._run(self._plan(PLAN_PASS), extra_args=["--resolve", "zz=repair"])
+        self.assertEqual(res.returncode, 1, res.stderr)
+        after = self._run_json()
+        self.assertEqual(after["status"], "contract-error")
+        self.assertEqual(after["models"], before)
+
+    def test_resume_reuses_models_and_never_reads_the_catalog(self):
+        res = self._run(self._plan(PLAN_PASS))
+        self.assertEqual(res.returncode, 0, res.stderr)
+        before = self._run_json()["models"]
+        shutil.rmtree(self.catalog)
+        res = self._run(self._plan(PLAN_PASS))
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(self._run_json()["models"], before)
+
+    def test_resume_of_a_run_without_models_resolves_and_records(self):
+        res = self._run(self._plan(PLAN_PASS))
+        self.assertEqual(res.returncode, 0, res.stderr)
+        run = self._run_json()
+        recorded = run.pop("models")
+        with open(os.path.join(self.run_dir, "run.json"), "w") as f:
+            json.dump(run, f)
+        res = self._run(self._plan(PLAN_PASS))
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(self._run_json()["models"], recorded)
+
+    def test_legacy_resume_whose_resolution_fails_writes_contract_error(self):
+        res = self._run(self._plan(PLAN_PASS))
+        self.assertEqual(res.returncode, 0, res.stderr)
+        run = self._run_json()
+        run.pop("models")
+        with open(os.path.join(self.run_dir, "run.json"), "w") as f:
+            json.dump(run, f)
+        shutil.rmtree(self.catalog)
+        res = self._run(self._plan(PLAN_PASS))
+        self.assertEqual(res.returncode, 1, res.stderr)
+        after = self._run_json()
+        self.assertEqual(after["status"], "contract-error")
+        self.assertIn("models_cache.json", after["contract_error"])
+        self.assertEqual(after["base_commit"], run["base_commit"])
+        self.assertEqual(after["started_at"], run["started_at"])
+        self.assertNotIn("models", after)
+
+    def test_lag_warning_on_first_run_and_legacy_resume_not_on_reuse(self):
+        self._override({"standard": "luna"})
+        res = self._run(self._plan(PLAN_PASS))
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("tier standard", res.stderr)
+        self.assertIn("gpt-6-luna", res.stderr)
+        res = self._run(self._plan(PLAN_PASS))
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertNotIn("tier standard", res.stderr)
+        run = self._run_json()
+        run.pop("models")
+        with open(os.path.join(self.run_dir, "run.json"), "w") as f:
+            json.dump(run, f)
+        res = self._run(self._plan(PLAN_PASS))
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("tier standard", res.stderr)
+
+    def test_unsupported_effort_override_on_first_run_fails_before_run_dir(self):
+        _write_catalog(self.catalog, ["gpt-6-luna", "gpt-7.3-sol"],
+                       efforts=("low", "medium", "high"))
+        res = self._run(self._plan(PLAN_PASS), extra_args=["--effort", "1=xhigh"])
+        self.assertEqual(res.returncode, 1, res.stderr)
+        for word in ("task 1", "gpt-6-luna", "xhigh"):
+            self.assertIn(word, res.stderr)
+        self.assertFalse(os.path.exists(self.run_dir))
+
+    def test_unsupported_effort_bump_on_resume_fails_at_dispatch(self):
+        res = self._run(self._plan(PLAN_PASS))
+        self.assertEqual(res.returncode, 0, res.stderr)
+        recorded = self._run_json()["models"]
+        recorded["trivial"]["supported_efforts"] = ["low", "medium", "high"]
+        run = self._run_json()
+        run["models"] = recorded
+        with open(os.path.join(self.run_dir, "run.json"), "w") as f:
+            json.dump(run, f)
+        os.remove(os.path.join(self.run_dir, "task-1-attempt-1.json"))
+        shutil.rmtree(self.catalog)
+        res = self._run(self._plan(PLAN_PASS), extra_args=["--effort", "1=xhigh"])
+        self.assertEqual(res.returncode, 1, res.stderr)
+        after = self._run_json()
+        self.assertEqual(after["status"], "contract-error")
+        for word in ("task 1", "gpt-6-luna", "xhigh"):
+            self.assertIn(word, after["contract_error"])
+        self.assertEqual(after["models"], recorded)
+
+    def test_resolution_error_on_first_run_exits_one_and_writes_no_run_json(self):
+        shutil.rmtree(self.catalog)
+        res = self._run(self._plan(PLAN_PASS))
+        self.assertEqual(res.returncode, 1, res.stderr)
+        self.assertIn("models_cache.json", res.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.run_dir, "run.json")))
+
+    def test_effort_override_changes_effort_never_the_model(self):
+        res = self._run(self._std_plan(), extra_args=["--effort", "1=xhigh"],
+                        responses=self.STD_RESPONSES)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        argv = _find_dispatch(_log_argvs(self.log), "task-1-worker-last")
+        self.assertIn("model_reasoning_effort=xhigh", argv)
+        self.assertEqual(argv[argv.index("-m") + 1], "gpt-7.3-sol")
+
+    def _resume_with_models(self, mutate):
+        res = self._run(self._plan(PLAN_PASS))
+        self.assertEqual(res.returncode, 0, res.stderr)
+        run = self._run_json()
+        mutate(run["models"])
+        with open(os.path.join(self.run_dir, "run.json"), "w") as f:
+            json.dump(run, f)
+        res = self._run(self._plan(PLAN_PASS))
+        self.assertEqual(res.returncode, 1, res.stderr)
+        return res, self._run_json()
+
+    def test_resume_with_a_tier_missing_from_models_is_a_contract_error(self):
+        res, after = self._resume_with_models(lambda m: m.pop("complex"))
+        self.assertEqual(after["status"], "contract-error")
+        for word in ("run.json", "complex"):
+            self.assertIn(word, after["contract_error"])
+
+    def test_resume_with_a_malformed_models_entry_is_a_contract_error(self):
+        def mutate(m):
+            del m["standard"]["effort"]
+        res, after = self._resume_with_models(mutate)
+        self.assertEqual(after["status"], "contract-error")
+        for word in ("run.json", "standard", "effort"):
+            self.assertIn(word, after["contract_error"])
+
+    def test_resume_with_wrong_typed_supported_efforts_is_a_contract_error(self):
+        def mutate(m):
+            m["trivial"]["supported_efforts"] = "high"
+        res, after = self._resume_with_models(mutate)
+        self.assertIn("supported_efforts", after["contract_error"])

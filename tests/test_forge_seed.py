@@ -447,6 +447,7 @@ class FinalReviewSeedPacketTests(_GitFixtureCase):
             outcome = forge_run.run_final_review_loop(
                 [self.spec], run_base, run_dir, self.fake, self.d, "standard",
                 "auto", {}, seeded_findings=seeded,
+                models=FIXTURE_MODELS,
             )
 
         self.assertEqual(outcome.status, "passed")
@@ -483,6 +484,7 @@ class FinalReviewSeedPacketTests(_GitFixtureCase):
             outcome = forge_run.run_final_review_loop(
                 [self.spec], run_base, run_dir, self.fake, self.d, "standard",
                 "auto", {}, seeded_findings=seeded,
+                models=FIXTURE_MODELS,
             )
         return outcome, calls, run_dir
 

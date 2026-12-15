@@ -412,6 +412,7 @@ class ExecuteTaskVerificationPacketTests(unittest.TestCase):
         threads = {}
         outcome = forge_run.execute_task(
             task, plan, self.spec, self.run_dir, self.fake, self.d, threads,
+            models=FIXTURE_MODELS,
         )
         self.assertEqual(outcome.status, "passed")
 
@@ -455,6 +456,7 @@ class ExecuteTaskVerificationPacketTests(unittest.TestCase):
         self._rework_lap_touching(os.path.join(self.d, "f1.txt"), "REPAIRED\n")
         outcome = forge_run.execute_task(
             self._task1(plan), plan, self.spec, self.run_dir, self.fake, self.d, {},
+            models=FIXTURE_MODELS,
         )
         self.assertEqual(outcome.status, "passed")
 
@@ -483,6 +485,7 @@ class ExecuteTaskVerificationPacketTests(unittest.TestCase):
         ])
         outcome = forge_run.execute_task(
             self._task1(plan), plan, self.spec, self.run_dir, self.fake, self.d, {},
+            models=FIXTURE_MODELS,
         )
         self.assertEqual(outcome.status, "passed")
         with open(os.path.join(self.run_dir, "task-1-review.md")) as f:
@@ -515,6 +518,7 @@ class ExecuteTaskVerificationPacketTests(unittest.TestCase):
         task = self._task1(plan)
         outcome = forge_run.execute_task(
             task, plan, self.spec, self.run_dir, self.fake, self.d, {},
+            models=FIXTURE_MODELS,
         )
         self.assertEqual(outcome.status, "passed")
         with open(os.path.join(self.run_dir, "task-1-review.md")) as f:
@@ -543,6 +547,7 @@ class ExecuteTaskVerificationPacketTests(unittest.TestCase):
         threads = {}
         outcome = forge_run.execute_task(
             task, plan, self.spec, self.run_dir, self.fake, self.d, threads,
+            models=FIXTURE_MODELS,
         )
         self.assertEqual(outcome.status, "passed")
         packet_path = os.path.join(self.run_dir, "task-1-review.md")
@@ -576,6 +581,7 @@ class ExecuteTaskVerificationPacketTests(unittest.TestCase):
         threads = {}
         outcome = forge_run.execute_task(
             task, plan, self.spec, self.run_dir, self.fake, self.d, threads,
+            models=FIXTURE_MODELS,
         )
         self.assertEqual(outcome.status, "passed")
 
@@ -617,6 +623,7 @@ class ExecuteTaskVerificationPacketTests(unittest.TestCase):
         self._set_responses(responses)
         return forge_run.execute_task(
             self._task1(plan), plan, self.spec, self.run_dir, self.fake, self.d, {},
+            models=FIXTURE_MODELS,
         )
 
     def test_task_review_retries_on_missing_repair_task_for_derived_pre_existing(self):
@@ -665,7 +672,7 @@ class ExecuteTaskVerificationPacketTests(unittest.TestCase):
         with self.assertRaises(RuntimeError) as cm:
             forge_run.execute_task(
                 self._task1(plan), plan, self.spec, self.run_dir, self.fake,
-                self.d, {})
+                self.d, {}, models=FIXTURE_MODELS)
         self.assertIn("t2:f1", str(cm.exception))
         self.assertIn("f5", str(cm.exception))
 
@@ -692,7 +699,7 @@ class ExecuteTaskVerificationPacketTests(unittest.TestCase):
         ])
         calls = self._spy_classify()
         outcome = forge_run.execute_task(
-            self._task1(plan), plan, self.spec, self.run_dir, self.fake, self.d, {})
+            self._task1(plan), plan, self.spec, self.run_dir, self.fake, self.d, {}, models=FIXTURE_MODELS)
         self.assertEqual(outcome.status, "passed")
         with open(os.path.join(self.run_dir, "task-1-review.md")) as f:
             packet = f.read()
@@ -726,7 +733,7 @@ class ExecuteTaskVerificationPacketTests(unittest.TestCase):
         with mock.patch.object(forge_git, "snapshot_tree", return_value=None):
             outcome = forge_run.execute_task(
                 self._task1(plan), plan, self.spec, self.run_dir, self.fake,
-                self.d, {})
+                self.d, {}, models=FIXTURE_MODELS)
         self.assertEqual(outcome.status, "passed")
         self.assertEqual(calls, [frozenset(), frozenset({"t1:f1"})])
 
@@ -750,7 +757,7 @@ class ExecuteTaskVerificationPacketTests(unittest.TestCase):
                 "carried_from": "t1:f1", "repair_task": None}]})},
         ])
         outcome = forge_run.execute_task(
-            self._task1(plan), plan, self.spec, self.run_dir, self.fake, self.d, {})
+            self._task1(plan), plan, self.spec, self.run_dir, self.fake, self.d, {}, models=FIXTURE_MODELS)
         self.assertEqual(outcome.status, "passed")
         self.assertEqual(calls, [frozenset(), frozenset({"t1:f1"})])
 

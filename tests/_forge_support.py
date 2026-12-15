@@ -26,6 +26,14 @@ _spec = importlib.util.spec_from_file_location("forge_run", SCRIPT_PATH)
 forge_run = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(forge_run)
 
+# The run's resolved models as a direct dispatcher / execute_task call holds
+# them: the fixture catalog, no override. Dispatchers never resolve a family.
+FIXTURE_MODELS = forge_run._models_from_resolution(forge_run.forge_models.resolve(
+    forge_run.TIER_MAP,
+    str(pathlib.Path(__file__).resolve().parent / "fixtures" / "codex"
+        / "models_cache.json"),
+    "/nonexistent/forge-models.json"))
+
 
 # A fake `codex` binary: appends its argv (JSON) to FORGE_FAKE_LOG, reads a
 # per-call response from FORGE_FAKE_RESPONSES ([{"exit":int,"msg":str}, ...],
@@ -895,6 +903,7 @@ __all__ = [
     "REPO_ROOT",
     "SCRIPT_PATH",
     "forge_run",
+    "FIXTURE_MODELS",
     "FAKE_CODEX_SRC",
     "write_fake_codex",
     "PLAN_PASS",

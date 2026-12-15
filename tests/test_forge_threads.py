@@ -230,7 +230,7 @@ class DispatchJsonArgvTests(unittest.TestCase):
         self._set_responses([{"exit": 0, "msg": "", "stdout": _worker_event_stream("th-w")}])
         task = forge_run.Task(number=1, title="t", tier="trivial")
         threads = {}
-        res = forge_run.dispatch_worker(task, self.brief, self.fake, self.run_dir, threads)
+        res = forge_run.dispatch_worker(task, self.brief, self.fake, self.run_dir, threads, models=FIXTURE_MODELS)
         self.assertIn("--json", res.argv)
         self.assertNotIn("--ephemeral", res.argv)
         self.assertEqual(res.thread_id, "th-w")
@@ -245,6 +245,7 @@ class DispatchJsonArgvTests(unittest.TestCase):
         verdict = forge_run.dispatch_reviewer(
             task, self.packet, self.fake, self.run_dir, threads,
             cwd=scratch_repo(self),
+            models=FIXTURE_MODELS,
         )
         self.assertEqual(verdict.kind, "pass")
         argvs = _log_argvs(self.log)
@@ -262,6 +263,7 @@ class DispatchJsonArgvTests(unittest.TestCase):
         verdict = forge_run.dispatch_final_review(
             self.packet, self.fake, self.run_dir, "standard", threads,
             cwd=scratch_repo(self),
+            models=FIXTURE_MODELS,
         )
         self.assertEqual(verdict.kind, "pass")
         self.assertEqual(threads, {"final-reviewer": "th-f"})
@@ -270,7 +272,8 @@ class DispatchJsonArgvTests(unittest.TestCase):
         self._set_responses([{"exit": 0, "msg": "", "stdout": _worker_event_stream("th-x")}])
         threads = {}
         res = forge_run.dispatch_final_review_fix(
-            self.brief, self.fake, self.run_dir, "standard", 1, threads
+            self.brief, self.fake, self.run_dir, "standard", 1, threads,
+            models=FIXTURE_MODELS,
         )
         self.assertIn("--json", res.argv)
         self.assertNotIn("--ephemeral", res.argv)
@@ -284,6 +287,7 @@ class DispatchJsonArgvTests(unittest.TestCase):
         forge_run.dispatch_doc_sync(
             [self.spec], "deadbeef", "diff --git a b\n", self.run_dir, "standard",
             self.fake, self.d,
+            models=FIXTURE_MODELS,
         )
         argvs = _log_argvs(log)
         self.assertTrue(argvs)

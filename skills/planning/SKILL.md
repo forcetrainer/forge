@@ -124,13 +124,13 @@ Execution is not offered until plan review passes.
 
 Each task's tier routes to a shipped worker agent. Routing is absolute — the session's model and effort settings never apply to subagent execution:
 
-| Tier | Claude agent | Claude profile | Codex model · effort |
+| Tier | Claude agent | Claude profile | Codex family · effort |
 |---|---|---|---|
-| trivial | `forge:forge-light` | haiku | gpt-6-luna · low |
-| standard | `forge:forge-standard` | sonnet · medium | gpt-6.1-sol · medium |
-| complex | `forge:forge-deep` | opus · high | gpt-6.1-sol · high |
+| trivial | `forge:forge-light` | haiku | luna · high |
+| standard | `forge:forge-standard` | sonnet · medium | sol · medium |
+| complex | `forge:forge-deep` | opus · high | sol · high |
 
-The two harnesses never share a model: a Claude profile is never passed to `codex`, and a Codex model is never an `agentType`. The Codex column mirrors `TIER_MAP` in `scripts/forge_common.py`, which the runner reads; a test keeps the two equal.
+The two harnesses never share a model: a Claude profile is never passed to `codex`, and a Codex model is never an `agentType`. The Codex column names model families, not models: the runner resolves each family to its newest model in Codex's catalog at run start. It mirrors `TIER_MAP` in `scripts/forge_common.py`, which the runner reads; a test keeps the two equal.
 
 These are each provider's stated default, not escalation targets: the stronger settings removed as defaults (xhigh/max) aren't deleted — they remain what a human may bump a halted task to (see rework guardrails), never a default.
 

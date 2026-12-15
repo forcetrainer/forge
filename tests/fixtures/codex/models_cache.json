@@ -1,0 +1,84 @@
+{
+  "models": [
+    {
+      "slug": "gpt-6-luna",
+      "visibility": "list",
+      "supported_reasoning_levels": [
+        {
+          "effort": "low",
+          "description": "low"
+        },
+        {
+          "effort": "medium",
+          "description": "medium"
+        },
+        {
+          "effort": "high",
+          "description": "high"
+        }
+      ]
+    },
+    {
+      "slug": "gpt-6.1-sol",
+      "visibility": "list",
+      "supported_reasoning_levels": [
+        {
+          "effort": "low",
+          "description": "low"
+        },
+        {
+          "effort": "medium",
+          "description": "medium"
+        },
+        {
+          "effort": "high",
+          "description": "high"
+        }
+      ]
+    },
+    {
+      "slug": "gpt-6.2-sol",
+      "visibility": "list",
+      "supported_reasoning_levels": [
+        {
+          "effort": "low",
+          "description": "low"
+        },
+        {
+          "effort": "medium",
+          "description": "medium"
+        },
+        {
+          "effort": "high",
+          "description": "high"
+        },
+        {
+          "effort": "xhigh",
+          "description": "xhigh"
+        }
+      ]
+    },
+    {
+      "slug": "gpt-6.1-terra",
+      "visibility": "list",
+      "supported_reasoning_levels": [
+        {
+          "effort": "low",
+          "description": "low"
+        },
+        {
+          "effort": "medium",
+          "description": "medium"
+        }
+      ]
+    },
+    {
+      "slug": "gpt-6.3-sol",
+      "visibility": "hide"
+    },
+    {
+      "slug": "codex-auto-review",
+      "visibility": "list"
+    }
+  ]
+}

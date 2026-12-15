@@ -125,6 +125,7 @@ class DispatchResumeArgvTests(unittest.TestCase):
         res = forge_run.dispatch_worker(
             task, self.brief, self.fake, self.run_dir, threads,
             resume_thread="th-worker-1",
+            models=FIXTURE_MODELS,
         )
         self.assertEqual(
             res.argv,
@@ -132,7 +133,7 @@ class DispatchResumeArgvTests(unittest.TestCase):
                 self.fake, "exec", "resume", "--json",
                 *forge_common.CODEX_ISOLATION_ARGS,
                 "--output-last-message", last_msg_path,
-                "-m", "gpt-6.1-sol",
+                "-m", "gpt-6.2-sol",
                 "-c", 'model_reasoning_effort="medium"',
                 "th-worker-1",
                 # no trailing PROMPT: it rides stdin, unbounded by ARG_MAX
@@ -147,9 +148,11 @@ class DispatchResumeArgvTests(unittest.TestCase):
         task = forge_run.Task(number=1, title="t", tier="standard")
         cold = forge_run.dispatch_worker(
             task, self.brief, self.fake, self.run_dir, {},
+            models=FIXTURE_MODELS,
         )
         resumed = forge_run.dispatch_worker(
             task, self.brief, self.fake, self.run_dir, {}, resume_thread="th-x",
+            models=FIXTURE_MODELS,
         )
         self.assertNotEqual(cold.prompt, resumed.prompt)
         self.assertEqual(resumed.prompt, "# findings only\n- fix the thing\n")
@@ -163,6 +166,7 @@ class DispatchResumeArgvTests(unittest.TestCase):
         forge_run.dispatch_reviewer(
             task, self.packet, self.fake, self.run_dir, threads,
             resume_thread="th-reviewer-1", cwd=scratch_repo(self),
+            models=FIXTURE_MODELS,
         )
         argvs = _log_argvs(self.log)
         argv = argvs[-1]
@@ -174,7 +178,7 @@ class DispatchResumeArgvTests(unittest.TestCase):
         rest = argv[3 + len(iso):]
         self.assertEqual(rest[0:2], ["--output-last-message", last_msg_path])
         self.assertEqual(rest[2:6], [
-            "-m", "gpt-6.1-sol", "-c", 'model_reasoning_effort="medium"',
+            "-m", "gpt-6.2-sol", "-c", 'model_reasoning_effort="medium"',
         ])
         self.assertEqual(rest[6], "th-reviewer-1")
         # No sandbox override: the unchanged-repository check is the guarantee.
@@ -186,6 +190,7 @@ class DispatchResumeArgvTests(unittest.TestCase):
         verdict = forge_run.dispatch_reviewer(
             task, self.packet, self.fake, self.run_dir, {}, resume_thread="th-1",
             cwd=scratch_repo(self),
+            models=FIXTURE_MODELS,
         )
         self.assertEqual(verdict.kind, "pass")
 
@@ -273,6 +278,7 @@ class ExecuteTaskResumeTests(unittest.TestCase):
         threads = {}
         outcome = forge_run.execute_task(
             task, plan, self.spec, self.run_dir, self.fake, self.d, threads,
+            models=FIXTURE_MODELS,
         )
         self.assertEqual(outcome.status, "passed")
         self.assertEqual(threads.get("task-1-worker"), "th-w1")
@@ -313,6 +319,7 @@ class ExecuteTaskResumeTests(unittest.TestCase):
         threads = {"task-1-reviewer": "th-stale-preexisting"}
         outcome = forge_run.execute_task(
             task, plan, self.spec, self.run_dir, self.fake, self.d, threads,
+            models=FIXTURE_MODELS,
         )
         self.assertEqual(outcome.status, "passed")
         argvs = _log_argvs(self.log)
@@ -340,6 +347,7 @@ class ExecuteTaskResumeTests(unittest.TestCase):
         threads = {}
         outcome = forge_run.execute_task(
             task, plan, self.spec, self.run_dir, self.fake, self.d, threads,
+            models=FIXTURE_MODELS,
         )
         self.assertEqual(outcome.status, "passed")
         self.assertEqual(threads.get("task-1-reviewer"), "th-r1")
@@ -372,6 +380,7 @@ class ExecuteTaskResumeTests(unittest.TestCase):
         threads = {}
         outcome = forge_run.execute_task(
             task, plan, self.spec, self.run_dir, self.fake, self.d, threads,
+            models=FIXTURE_MODELS,
         )
         self.assertEqual(outcome.status, "passed")
         argvs = _log_argvs(self.log)
@@ -403,6 +412,7 @@ class ExecuteTaskResumeTests(unittest.TestCase):
         threads = {}
         outcome = forge_run.execute_task(
             task, plan, self.spec, self.run_dir, self.fake, self.d, threads,
+            models=FIXTURE_MODELS,
         )
         self.assertEqual(outcome.status, "passed")
         argvs = _log_argvs(self.log)
@@ -439,6 +449,7 @@ class ExecuteTaskResumeTests(unittest.TestCase):
         threads = {}
         outcome = forge_run.execute_task(
             task, plan, self.spec, self.run_dir, self.fake, self.d, threads,
+            models=FIXTURE_MODELS,
         )
         # Every remaining call clamps to the last scripted response (exit 9),
         # so the worker never recovers and the backstop eventually halts.
@@ -629,6 +640,7 @@ class ReconcileResumeTests(unittest.TestCase):
         outcome = forge_run.execute_task(
             self._task1(), self.plan, self.spec, self.run_dir, self.fake,
             self.d, {}, resume=resume,
+            models=FIXTURE_MODELS,
         )
         self.assertEqual(outcome.status, "passed")
         with open(os.path.join(self.run_dir, "task-1-reconcile.md")) as f:
@@ -654,6 +666,7 @@ class ReconcileResumeTests(unittest.TestCase):
         outcome = forge_run.execute_task(
             self._task1(), self.plan, self.spec, self.run_dir, self.fake,
             self.d, {}, approved_ids=frozenset({"t1:h1"}), resume=resume,
+            models=FIXTURE_MODELS,
         )
         self.assertEqual(outcome.status, "passed")
         brief_path = os.path.join(self.run_dir, "task-1-attempt-2-brief.md")
@@ -685,6 +698,7 @@ class ReconcileResumeTests(unittest.TestCase):
         outcome = forge_run.execute_task(
             self._task1(), self.plan, self.spec, self.run_dir, self.fake,
             self.d, {}, approved_ids=frozenset({"t1:h1"}), resume=resume,
+            models=FIXTURE_MODELS,
         )
         self.assertEqual(outcome.status, "passed")
         self.assertEqual(outcome.attempts, 4)
@@ -714,6 +728,7 @@ class ReconcileResumeTests(unittest.TestCase):
         outcome = forge_run.execute_task(
             self._task1(), self.plan, self.spec, self.run_dir, self.fake,
             self.d, {}, approved_ids=frozenset({"t1:h1"}), resume=resume,
+            models=FIXTURE_MODELS,
         )
         self.assertEqual(outcome.status, "escalated")
         self.assertEqual(outcome.halt_reason, "stuck")
@@ -1086,7 +1101,7 @@ class ApprovalsOutliveHaltTests(unittest.TestCase):
                        {"exit": 0, "msg": self._halt_msg()}])
         return forge_run.execute_task(
             task, plan5, self.spec, run_dir, self.fake, self.d, {},
-            approved_ids=approved_ids)
+            approved_ids=approved_ids, models=FIXTURE_MODELS)
 
 
 class UnverifiedResolveTests(UnverifiedCase):

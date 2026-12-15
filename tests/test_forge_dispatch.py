@@ -13,6 +13,7 @@ import unittest
 from _forge_support import *  # noqa: F401,F403
 
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
+import forge_models  # noqa: E402
 import forge_status  # noqa: E402
 
 
@@ -56,11 +57,16 @@ class DispatchWorkerTests(unittest.TestCase):
             f.write("# Task brief\n")
 
     def test_tier_resolution_emits_exact_model_effort_argv(self):
-        for tier, (model, effort) in forge_run.TIER_MAP.items():
+        for tier, (family, effort) in forge_run.TIER_MAP.items():
+            # The slug the fixture catalog resolves the tier's family to.
+            model = forge_models.resolve_tier(
+                forge_run.TIER_MAP, tier, forge_models.catalog_path(),
+                forge_models.override_path()).models[tier][0]
+            self.assertTrue(model.endswith("-" + family), model)
             run_dir = os.path.join(self.d, "run-" + tier)
             os.makedirs(run_dir, exist_ok=True)
             task = forge_run.Task(number=1, title="t", tier=tier)
-            res = forge_run.dispatch_worker(task, self.brief, self.fake, run_dir)
+            res = forge_run.dispatch_worker(task, self.brief, self.fake, run_dir, models=FIXTURE_MODELS)
             argv = res.argv
             self.assertIn("exec", argv)
             self.assertIn("-m", argv)
@@ -74,14 +80,14 @@ class DispatchWorkerTests(unittest.TestCase):
             run_dir = os.path.join(self.d, "runu-" + tier)
             os.makedirs(run_dir, exist_ok=True)
             task = forge_run.Task(number=1, title="t", tier=tier)
-            res = forge_run.dispatch_worker(task, self.brief, self.fake, run_dir)
+            res = forge_run.dispatch_worker(task, self.brief, self.fake, run_dir, models=FIXTURE_MODELS)
             self.assertNotIn("ultra", " ".join(res.argv))
 
     def test_prompt_carries_contract_preamble_and_brief(self):
         run_dir = os.path.join(self.d, "run-prompt")
         os.makedirs(run_dir, exist_ok=True)
         task = forge_run.Task(number=1, title="t", tier="trivial")
-        res = forge_run.dispatch_worker(task, self.brief, self.fake, run_dir)
+        res = forge_run.dispatch_worker(task, self.brief, self.fake, run_dir, models=FIXTURE_MODELS)
         prompt = res.prompt
         self.assertIn("# Task brief", prompt)
         self.assertIn("forge execution worker", prompt)
@@ -100,7 +106,7 @@ class DispatchWorkerTests(unittest.TestCase):
         os.makedirs(run_dir, exist_ok=True)
         task = forge_run.Task(number=1, title="t", tier="trivial")
         with self.assertRaises(RuntimeError):
-            forge_run.dispatch_worker(task, self.brief, self.fake, run_dir)
+            forge_run.dispatch_worker(task, self.brief, self.fake, run_dir, models=FIXTURE_MODELS)
 
 
 class RunAcceptanceTests(unittest.TestCase):
@@ -584,7 +590,7 @@ class OversizedPromptTests(unittest.TestCase):
 
     def test_worker_dispatches_a_brief_larger_than_arg_max(self):
         task = forge_run.Task(number=1, title="t", tier="trivial")
-        res = forge_run.dispatch_worker(task, self.brief, self.fake, self.run_dir)
+        res = forge_run.dispatch_worker(task, self.brief, self.fake, self.run_dir, models=FIXTURE_MODELS)
         self.assertEqual(res.exit_code, 0)
         self.assertFalse(res.timed_out)
 
@@ -597,7 +603,7 @@ class OversizedPromptTests(unittest.TestCase):
         os.environ["FORGE_FAKE_RESPONSES"] = responses
         self.addCleanup(os.environ.pop, "FORGE_FAKE_RESPONSES", None)
         v = forge_run._dispatch_review_call(
-            "gpt-6-luna", "low", "review preamble", self.brief, self.fake,
+            "gpt-6-luna", "high", "review preamble", self.brief, self.fake,
             last_msg, os.path.join(self.run_dir, "live.log"),
             os.path.join(self.run_dir, "events.jsonl"), "-- header --",
             "task-1-reviewer", {}, cwd=scratch_repo(self),
@@ -610,7 +616,7 @@ class OversizedPromptTests(unittest.TestCase):
         os.environ["FORGE_FAKE_PROMPT_LOG"] = prompt_log
         self.addCleanup(os.environ.pop, "FORGE_FAKE_PROMPT_LOG", None)
         task = forge_run.Task(number=1, title="t", tier="trivial")
-        res = forge_run.dispatch_worker(task, self.brief, self.fake, self.run_dir)
+        res = forge_run.dispatch_worker(task, self.brief, self.fake, self.run_dir, models=FIXTURE_MODELS)
         self.assertEqual(res.exit_code, 0)
         with open(prompt_log) as f:
             received = f.read()
@@ -623,7 +629,7 @@ class OversizedPromptTests(unittest.TestCase):
         piped stdin as a separate `<stdin>` block when a prompt argument is
         also present, which would duplicate the whole packet."""
         task = forge_run.Task(number=1, title="t", tier="trivial")
-        res = forge_run.dispatch_worker(task, self.brief, self.fake, self.run_dir)
+        res = forge_run.dispatch_worker(task, self.brief, self.fake, self.run_dir, models=FIXTURE_MODELS)
         self.assertNotIn(self.big, "".join(res.argv))
         self.assertNotIn("# Task brief", "".join(res.argv))
         # argv ends at the flag pair, with no trailing positional PROMPT
@@ -631,3 +637,123 @@ class OversizedPromptTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# --- resolved models reach every dispatcher (codex-runner: Tier mapping) -----
+
+PINNED_MODELS = {
+    tier: {"model": "gpt-9.9-{}".format(fam), "effort": eff,
+           "supported_efforts": ["low", "medium", "high", "xhigh"]}
+    for tier, (fam, eff) in forge_run.TIER_MAP.items()
+}
+
+
+class ResolvedModelDispatchTests(unittest.TestCase):
+    """Every dispatcher takes the resolved ``models`` and emits its slug:
+    worker, reviewer, final review, final-review fix and doc sync."""
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp(prefix="forge-run-pinned-")
+        self.addCleanup(shutil.rmtree, self.d, ignore_errors=True)
+        self.fake = write_fake_codex(self.d)
+        self.repo = scratch_repo(self)
+        self.brief = os.path.join(self.d, "brief.md")
+        with open(self.brief, "w") as f:
+            f.write("# Task brief\n")
+        self.spec = os.path.join(self.d, "spec.md")
+        with open(self.spec, "w") as f:
+            f.write("# Spec\n")
+        self.run_dir = os.path.join(self.d, "run")
+        os.makedirs(self.run_dir)
+        self.log = os.path.join(self.d, "fakelog")
+        os.environ["FORGE_FAKE_LOG"] = self.log
+        self.addCleanup(os.environ.pop, "FORGE_FAKE_LOG", None)
+        resp = os.path.join(self.d, "responses.json")
+        with open(resp, "w") as f:
+            json.dump([{"exit": 0, "msg": json.dumps(
+                {"verdict": "pass", "findings": []})}], f)
+        os.environ["FORGE_FAKE_RESPONSES"] = resp
+        self.addCleanup(os.environ.pop, "FORGE_FAKE_RESPONSES", None)
+
+    def _slug_of(self, call):
+        if os.path.exists(self.log):
+            os.remove(self.log)
+        try:
+            call()
+        except Exception:
+            pass
+        argv = _log_argvs(self.log)[0]
+        return argv[argv.index("-m") + 1]
+
+    def test_every_dispatcher_emits_the_resolved_slug(self):
+        task = forge_run.Task(number=1, title="t", tier="standard")
+        m = PINNED_MODELS
+        calls = {
+            "worker": lambda: forge_run.dispatch_worker(
+                task, self.brief, self.fake, self.run_dir, models=m),
+            "reviewer": lambda: forge_run.dispatch_reviewer(
+                task, self.brief, self.fake, self.run_dir, cwd=self.repo, models=m),
+            "final": lambda: forge_run.dispatch_final_review(
+                self.brief, self.fake, self.run_dir, "standard", cwd=self.repo,
+                models=m),
+            "fixer": lambda: forge_run.dispatch_final_review_fix(
+                self.brief, self.fake, self.run_dir, "standard", 1, models=m),
+            "docsync": lambda: forge_run.dispatch_doc_sync(
+                [self.spec], "deadbeef", "diff --git a b\n", self.run_dir,
+                "standard", self.fake, self.d, models=m),
+        }
+        for name, call in calls.items():
+            self.assertEqual(self._slug_of(call), "gpt-9.9-sol", name)
+
+    def test_effort_override_outside_supported_efforts_raises_at_dispatch(self):
+        task = forge_run.Task(number=3, title="t", tier="standard")
+        models = {t: dict(v, supported_efforts=["low", "medium", "high"])
+                  for t, v in PINNED_MODELS.items()}
+        with self.assertRaises(RuntimeError) as cm:
+            forge_run.dispatch_worker(
+                task, self.brief, self.fake, self.run_dir,
+                effort_override="xhigh", models=models)
+        for word in ("task 3", "gpt-9.9-sol", "xhigh"):
+            self.assertIn(word, str(cm.exception))
+        self.assertFalse(os.path.exists(self.log))
+
+
+class DispatcherNeverResolvesTests(unittest.TestCase):
+    """A dispatcher given no models (None), an empty map, or a map missing its
+    tier raises naming the tier and spawns nothing: it never resolves."""
+
+    def test_every_dispatcher_raises_without_its_tier_and_spawns_nothing(self):
+        d = tempfile.mkdtemp(prefix="forge-run-nomodels-")
+        self.addCleanup(shutil.rmtree, d, ignore_errors=True)
+        fake = write_fake_codex(d)
+        repo = scratch_repo(self)
+        brief = os.path.join(d, "brief.md")
+        with open(brief, "w") as f:
+            f.write("# b\n")
+        spec = os.path.join(d, "spec.md")
+        with open(spec, "w") as f:
+            f.write("# Spec\n")
+        log = os.path.join(d, "fakelog")
+        os.environ["FORGE_FAKE_LOG"] = log
+        self.addCleanup(os.environ.pop, "FORGE_FAKE_LOG", None)
+        task = forge_run.Task(number=1, title="t", tier="standard")
+        calls = {
+            "worker": lambda m: forge_run.dispatch_worker(
+                task, brief, fake, d, models=m),
+            "reviewer": lambda m: forge_run.dispatch_reviewer(
+                task, brief, fake, d, cwd=repo, models=m),
+            "final": lambda m: forge_run.dispatch_final_review(
+                brief, fake, d, "standard", cwd=repo, models=m),
+            "fixer": lambda m: forge_run.dispatch_final_review_fix(
+                brief, fake, d, "standard", 1, models=m),
+            "docsync": lambda m: forge_run.dispatch_doc_sync(
+                [spec], "deadbeef", "diff --git a b\n", d, "standard", fake, d,
+                models=m),
+        }
+        missing_tier = {"trivial": PINNED_MODELS["trivial"]}
+        for name, call in calls.items():
+            for models in (None, {}, missing_tier):
+                with self.assertRaises(RuntimeError, msg=name) as cm:
+                    call(models)
+                self.assertIn("standard", str(cm.exception), name)
+        self.assertFalse(os.path.exists(log))
